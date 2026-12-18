@@ -1,0 +1,20 @@
+[project]
+name = "codesign2"
+version = "0.1.0"
+description = "Del boceto a mano alzada al ensamblaje CAD con árbol de operaciones"
+requires-python = ">=3.10"
+dependencies = ["build123d>=0.10", "numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

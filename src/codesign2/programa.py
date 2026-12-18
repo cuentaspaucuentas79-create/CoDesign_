@@ -1,0 +1,131 @@
+"""Programa de diseño: la fuente de verdad de una pieza.
+
+Una pieza es una lista ordenada de operaciones legibles. Cada operación es una extrusión
+(suma o resta) de un perfil dibujado sobre una cara. La cara se identifica por geometría
+(normal y un punto de su plano), nunca por un nombre interno del CAD, para que el mismo
+programa pueda traducirse a SolidWorks o a cualquier otro programa.
+
+Unidades: milímetros.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Literal
+
+import numpy as np
+from build123d import Circle, Part, Plane, Pos, Rectangle, Vector, extrude
+
+Vec3 = tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class Cara:
+    """Plano de una cara de la pieza: normal hacia fuera y un punto del plano."""
+    normal: Vec3
+    punto: Vec3
+
+    def marco(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Origen y ejes (u, v, n) del plano. Determinista: el mismo plano da siempre el mismo marco."""
+        n = np.asarray(self.normal, float)
+        n = n / np.linalg.norm(n)
+        ref = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
+        u = ref - n * (ref @ n)
+        u /= np.linalg.norm(u)
+        v = np.cross(n, u)
+        return np.asarray(self.punto, float), u, v, n
+
+    def plano(self) -> Plane:
+        o, u, _, n = self.marco()
+        return Plane(origin=Vector(*o), x_dir=Vector(*u), z_dir=Vector(*n))
+
+    def a_3d(self, uv) -> np.ndarray:
+        o, u, v, _ = self.marco()
+        uv = np.atleast_2d(np.asarray(uv, float))
+        return o + uv[:, :1] * u + uv[:, 1:2] * v
+
+
+SUELO = Cara(normal=(0.0, 0.0, 1.0), punto=(0.0, 0.0, 0.0))
+
+
+@dataclass(frozen=True)
+class Rect:
+    """Rectángulo en coordenadas del plano de la cara: centro (cu, cv) y lados a (en u) y b (en v)."""
+    cu: float
+    cv: float
+    a: float
+    b: float
+
+    def contorno(self, n: int = 12) -> np.ndarray:
+        u0, u1 = self.cu - self.a / 2, self.cu + self.a / 2
+        v0, v1 = self.cv - self.b / 2, self.cv + self.b / 2
+        esq = [(u0, v0), (u1, v0), (u1, v1), (u0, v1), (u0, v0)]
+        tramos = [np.linspace(esq[i], esq[i + 1], n) for i in range(4)]
+        return np.vstack(tramos)
+
+    def describir(self) -> str:
+        return f"rectángulo {self.a:.1f} × {self.b:.1f} mm en ({self.cu:.1f}, {self.cv:.1f})"
+
+
+@dataclass(frozen=True)
+class Circ:
+    cu: float
+    cv: float
+    r: float
+
+    def contorno(self, n: int = 48) -> np.ndarray:
+        t = np.linspace(0, 2 * np.pi, n)
+        return np.c_[self.cu + self.r * np.cos(t), self.cv + self.r * np.sin(t)]
+
+    def describir(self) -> str:
+        return f"círculo Ø{2 * self.r:.1f} mm en ({self.cu:.1f}, {self.cv:.1f})"
+
+
+Perfil = Rect | Circ
+Modo = Literal["suma", "resta"]
+Origen = Literal["usuario", "lectura", "codigo", "supuesto"]
+
+
+@dataclass(frozen=True)
+class Extrusion:
+    """Extrusión de un perfil sobre una cara. «suma» crece hacia fuera; «resta» entra en la pieza."""
+    cara: Cara
+    perfil: Perfil
+    distancia: float
+    modo: Modo = "suma"
+    origen: Origen = "lectura"
+
+    def solido(self) -> Part:
+        plano = self.cara.plano()
+        p = self.perfil
+        boceto = Rectangle(p.a, p.b) if isinstance(p, Rect) else Circle(p.r)
+        boceto = plano * Pos(p.cu, p.cv) * boceto
+        d = self.distancia if self.modo == "suma" else -self.distancia
+        return extrude(boceto, amount=d)
+
+    def describir(self) -> str:
+        verbo = "Saliente" if self.modo == "suma" else ("Taladro" if isinstance(self.perfil, Circ) else "Cajera")
+        n = tuple(round(x, 2) for x in self.cara.normal)
+        return f"{verbo}: {self.perfil.describir()}, {self.distancia:.1f} mm, sobre la cara de normal {n}"
+
+
+@dataclass(frozen=True)
+class Programa:
+    operaciones: tuple[Extrusion, ...] = field(default_factory=tuple)
+
+    def con(self, op: Extrusion) -> "Programa":
+        return replace(self, operaciones=self.operaciones + (op,))
+
+    def compilar(self) -> Part | None:
+        pieza = None
+        for op in self.operaciones:
+            s = op.solido()
+            if pieza is None:
+                if op.modo == "resta":
+                    raise ValueError("La primera operación no puede restar: no hay pieza.")
+                pieza = s
+            else:
+                pieza = pieza + s if op.modo == "suma" else pieza - s
+        return pieza
+
+    def describir(self) -> list[str]:
+        return [f"{i + 1}. {op.describir()}" for i, op in enumerate(self.operaciones)]
