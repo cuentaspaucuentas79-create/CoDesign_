@@ -1,0 +1,82 @@
+"""Del programa confirmado al árbol de operaciones de SolidWorks: el plan, sin SolidWorks.
+
+Cada operación del programa pasa a ser un croquis en uno de los tres planos base de SolidWorks,
+desplazado hasta la cara (inicio con desplazamiento), y una extrusión o un corte ciegos. La cara
+se elige por geometría (su normal y su distancia al origen), nunca por el nombre o el índice
+interno de una cara de SolidWorks, que cambian al reconstruir. Así el árbol queda con una
+operación por operación del programa, en el mismo orden.
+
+Convenciones (coordenadas de la pieza = coordenadas de SolidWorks, en mm):
+- normal ±Z → plano 0 (Alzado/Front, XY): croquis (x, y) = (X, Y); su normal es +Z.
+- normal ±Y → plano 1 (Planta/Top, XZ):   croquis (x, y) = (X, -Z); su normal es +Y.
+- normal ±X → plano 2 (Vista lateral/Right, YZ): croquis (x, y) = (-Z, Y); su normal es +X.
+Son las convenciones habituales de SolidWorks; las de Planta y Vista lateral están SIN VERIFICAR en
+SolidWorks real: el guion de prueba compara volúmenes para detectarlo.
+
+Este módulo es puro Python (se prueba en cualquier sistema). Lo ejecuta `solidworks_com.py` en Windows.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from .programa import Circ, Extrusion, Programa, Rect
+
+PLANOS = {  # eje de la normal → (índice del plano base, normal del plano, ejes del croquis en 3D)
+    2: (0, np.array([0, 0, 1.0]), np.array([1, 0, 0.0]), np.array([0, 1, 0.0])),
+    1: (1, np.array([0, 1, 0.0]), np.array([1, 0, 0.0]), np.array([0, 0, -1.0])),
+    0: (2, np.array([1, 0, 0.0]), np.array([0, 0, -1.0]), np.array([0, 1, 0.0])),
+}
+
+
+@dataclass
+class PasoSW:
+    nombre: str              # nombre legible de la operación en el árbol
+    plano: int               # 0 Alzado, 1 Planta, 2 Vista lateral (por posición, no por nombre: idioma)
+    desplazamiento: float    # mm a lo largo de la normal del plano base hasta la cara
+    croquis: dict            # {"tipo": "rect", "x1", "y1", "x2", "y2"} o {"tipo": "circ", "x", "y", "r"} (mm)
+    operacion: str           # "extrusion" | "corte"
+    hacia_normal: bool       # True: hacia la normal del plano base; False: al revés
+    profundidad: float       # mm
+
+
+def _plano_de(op: Extrusion) -> tuple[int, np.ndarray, np.ndarray, np.ndarray, int]:
+    n = np.asarray(op.cara.normal, float)
+    eje = int(np.argmax(np.abs(n)))
+    if abs(abs(n[eje]) - 1) > 1e-6:
+        raise NotImplementedError(f"cara inclinada (normal {op.cara.normal}): todavía no se traduce")
+    idx, nb, ex, ey = PLANOS[eje]
+    signo = int(np.sign(n @ nb))
+    return idx, nb, ex, ey, signo
+
+
+def plan(programa: Programa) -> list[PasoSW]:
+    pasos = []
+    cuenta = {"Saliente": 0, "Cajera": 0, "Taladro": 0}
+    for op in programa.operaciones:
+        idx, nb, ex, ey, signo = _plano_de(op)
+        desplazamiento = float(np.asarray(op.cara.punto) @ nb)
+        p = op.perfil
+        if isinstance(p, Rect):
+            esquinas = op.cara.a_3d([(p.cu - p.a / 2, p.cv - p.b / 2), (p.cu + p.a / 2, p.cv + p.b / 2)])
+            (x1, x2), (y1, y2) = esquinas @ ex, esquinas @ ey
+            croquis = {"tipo": "rect", "x1": float(x1), "y1": float(y1), "x2": float(x2), "y2": float(y2)}
+        else:
+            c = op.cara.a_3d([(p.cu, p.cv)])[0]
+            croquis = {"tipo": "circ", "x": float(c @ ex), "y": float(c @ ey), "r": float(p.r)}
+        suma = op.modo == "suma"
+        tipo = "Saliente" if suma else ("Taladro" if isinstance(p, Circ) else "Cajera")
+        if pasos:
+            cuenta[tipo] += 1
+        pasos.append(PasoSW(
+            nombre=f"{tipo}{cuenta[tipo]}" if pasos else "Base",
+            plano=idx, desplazamiento=round(desplazamiento, 6), croquis=croquis,
+            operacion="extrusion" if suma else "corte",
+            hacia_normal=(signo > 0) == suma,     # suma: hacia fuera de la cara; resta: hacia dentro
+            profundidad=float(op.distancia)))
+    return pasos
+
+
+def plan_dict(programa: Programa) -> list[dict]:
+    return [asdict(p) for p in plan(programa)]

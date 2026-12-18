@@ -129,3 +129,26 @@ class Programa:
 
     def describir(self) -> list[str]:
         return [f"{i + 1}. {op.describir()}" for i, op in enumerate(self.operaciones)]
+
+
+# ---------------------------------------------------------------- guardar y leer (JSON)
+def a_dict(p: Programa) -> dict:
+    ops = []
+    for op in p.operaciones:
+        perfil = ({"tipo": "rect", "cu": op.perfil.cu, "cv": op.perfil.cv, "a": op.perfil.a, "b": op.perfil.b}
+                  if isinstance(op.perfil, Rect) else
+                  {"tipo": "circ", "cu": op.perfil.cu, "cv": op.perfil.cv, "r": op.perfil.r})
+        ops.append({"cara": {"normal": list(op.cara.normal), "punto": list(op.cara.punto)}, "perfil": perfil,
+                    "distancia": op.distancia, "modo": op.modo, "origen": op.origen})
+    return {"version": 1, "unidades": "mm", "operaciones": ops}
+
+
+def desde_dict(d: dict) -> Programa:
+    ops = []
+    for o in d["operaciones"]:
+        pf = o["perfil"]
+        perfil = (Rect(pf["cu"], pf["cv"], pf["a"], pf["b"]) if pf["tipo"] == "rect"
+                  else Circ(pf["cu"], pf["cv"], pf["r"]))
+        cara = Cara(tuple(o["cara"]["normal"]), tuple(o["cara"]["punto"]))
+        ops.append(Extrusion(cara, perfil, o["distancia"], o["modo"], o.get("origen", "lectura")))
+    return Programa(tuple(ops))
