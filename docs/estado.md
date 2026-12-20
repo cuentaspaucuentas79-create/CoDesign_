@@ -1,4 +1,4 @@
-# Estado · 18/12/2026
+# Estado · 20/12/2026
 
 **Objetivo:** del boceto a mano alzada al ensamblaje con árbol de operaciones en SolidWorks.
 **Hecho (paso 1 del plan):** programa de diseño, núcleo en la sombra (build123d), verificador y búsqueda
@@ -12,12 +12,13 @@ de la siguiente operación sobre caras planas: saliente y cajera rectangulares, 
 | 3 | 9/10 | 4,2 |
 | 4 | 8/10 | 5,1 |
 
-**Paso 3 (en curso):** el programa confirmado ya se traduce a un plan de árbol de SolidWorks (un croquis
-en plano base desplazado + extrusión o corte por operación), probado contra el núcleo en las tres
-orientaciones. Falta la prueba en SolidWorks real: `python scripts/probar_solidworks.py`.
+**Paso 3 (hecho, 20/12):** el programa confirmado se traduce a un árbol de SolidWorks (un croquis en plano
+base desplazado + extrusión o corte por operación) y se construye por COM. Probado en SolidWorks 2020 SP5:
+la pieza de ejemplo y saliente y corte en las seis caras coinciden en volumen y centro de masas
+(`python scripts/probar_solidworks.py --caras`).
 **Siguiente:** reproducir sesiones reales grabadas en la tableta (isométrica con rejilla); bajar la latencia
-por paso (hoy ≈ 1,3 s, objetivo < 0,5 s); traducir el programa confirmado a SolidWorks por el MCP.
-**No hace todavía:** caras no planas, operaciones en caras laterales probadas, revolución, patrones,
+por paso (hoy ≈ 1,3 s, objetivo < 0,5 s); llevar a SolidWorks cada operación al confirmarse (hoy se construye la pieza entera).
+**No hace todavía:** caras no planas, revolución, patrones,
 redondeos, uniones entre piezas, dibujos reales.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con
 rejilla como entrada inicial; verificador y búsqueda antes que entrenar modelos.

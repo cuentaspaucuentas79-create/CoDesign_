@@ -10,8 +10,8 @@ Convenciones (coordenadas de la pieza = coordenadas de SolidWorks, en mm):
 - normal ±Z → plano 0 (Alzado/Front, XY): croquis (x, y) = (X, Y); su normal es +Z.
 - normal ±Y → plano 1 (Planta/Top, XZ):   croquis (x, y) = (X, -Z); su normal es +Y.
 - normal ±X → plano 2 (Vista lateral/Right, YZ): croquis (x, y) = (-Z, Y); su normal es +X.
-Son las convenciones habituales de SolidWorks; las de Planta y Vista lateral están SIN VERIFICAR en
-SolidWorks real: el guion de prueba compara volúmenes para detectarlo.
+Son las convenciones habituales de SolidWorks; las tres están VERIFICADAS en SolidWorks 2020 SP5
+(20/12/2026, `scripts/probar_solidworks.py --caras`: saliente y corte en las seis caras).
 
 Este módulo es puro Python (se prueba en cualquier sistema). Lo ejecuta `solidworks_com.py` en Windows.
 """

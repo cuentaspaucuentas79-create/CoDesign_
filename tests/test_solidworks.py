@@ -65,3 +65,47 @@ def test_un_paso_por_operacion_con_nombre_legible():
 def test_el_programa_se_guarda_y_se_lee_igual():
     prog = PIEZAS["cajera en la cara de delante"]
     assert desde_dict(a_dict(prog)) == prog
+
+
+class _Falso:
+    """Lo mínimo de un documento de SolidWorks para ver qué argumentos recibe cada operación."""
+    def __init__(self):
+        self.llamadas = []
+        doc = self
+
+        class Feat:
+            Name = ""
+            def __init__(s, tipo="RefPlane", quedan=0): s.tipo, s.quedan = tipo, quedan
+            def GetTypeName2(s): return s.tipo
+            def GetNextFeature(s): return Feat("RefPlane", s.quedan - 1) if s.quedan else None
+            def Select2(s, *a): return True
+
+        class SM:
+            def InsertSketch(s, *a): pass
+            def CreateCornerRectangle(s, *a): return object()
+            def CreateCircleByRadius(s, *a): return object()
+
+        class FM:
+            def FeatureExtrusion3(s, *a): doc.llamadas.append(("extrusion", a)); return Feat("Extrusion")
+            def FeatureCut4(s, *a): doc.llamadas.append(("corte", a)); return Feat("Cut")
+
+        self._feat, self.SketchManager, self.FeatureManager = Feat, SM(), FM()
+
+    def FirstFeature(self): return self._feat("RefPlane", 2)   # Alzado, Planta, Vista lateral
+    def FeatureByPositionReverse(self, n): return self._feat("ProfileFeature")
+    def ClearSelection2(self, *a): pass
+
+
+def test_el_sentido_va_en_dir_y_nunca_en_flip():
+    """En SolidWorks 2020 SP5 el sentido lo da Dir (3.er argumento); Flip (2.º) es el lado del corte.
+    Con el sentido en Flip, un saliente en abajo, delante o izquierda quedaba enterrado en la pieza."""
+    from codesign2.solidworks_com import aplicar_paso
+    for normal, punto in [((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, 10)), ((-1, 0, 0), (-50, 0, 5))]:
+        for modo in ("suma", "resta"):
+            paso = plan(Programa((Extrusion(SUELO, Rect(0, 0, 100, 60), 10),
+                                  Extrusion(Cara(normal, punto), Circ(0, 0, 4), 5, modo))))[1]
+            doc = _Falso()
+            aplicar_paso(doc, paso)
+            op, a = doc.llamadas[0]
+            assert a[0] is True and a[1] is False
+            assert a[2] == (paso.hacia_normal if op == "corte" else not paso.hacia_normal)

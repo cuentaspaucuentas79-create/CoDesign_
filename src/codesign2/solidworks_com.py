@@ -4,10 +4,18 @@ Recetas COM heredadas del adaptador de codesign (probadas en SolidWorks 2020 SP5
 FeatureExtrusion3 de 23 argumentos y FeatureCut4 de 27, planos base buscados por posición
 (el nombre depende del idioma), todo en metros. Se ata a un SolidWorks YA ABIERTO; nunca lanza uno.
 
+Dos detalles probados en el SolidWorks 2020 SP5 de Pau (20/12/2026):
+- SolidWorks se registra en la ROT como "SolidWorks_PID_<pid>", no como "SldWorks.Application":
+  GetActiveObject no lo encuentra. Se busca por ese prefijo (o por SOLIDWORKS_PID si hay varios).
+- Hace falta ENLACE TEMPRANO: con Dispatch dinámico, `FirstFeature()` falla con "No se ha encontrado
+  el miembro". Cada objeto se envuelve en su interfaz con `_t(obj, "IModelDoc2")`.
+
 Importante: si el servidor MCP de SolidWorks está abierto, ya es un cliente COM. Para esta prueba,
 ciérralo o usa una sesión de SolidWorks sin el panel.
 """
 from __future__ import annotations
+
+import os
 
 from .programa import Programa
 from .solidworks import PasoSW, plan
@@ -17,40 +25,75 @@ SW_DEFAULT_TEMPLATE_PART = 8
 SW_END_COND_BLIND = 0
 SW_START_SKETCH_PLANE = 0
 SW_START_OFFSET = 3
+SLDWORKS_TLB_GUID = "{83A33D31-27C5-11CE-BFD4-00400513BB57}"
+ROT_PREFIX = "SolidWorks_PID_"
+
+_tipos = None   # módulo de la biblioteca de tipos de SolidWorks (gencache), cargado al conectar
 
 
-def conectar():
-    """El SolidWorks abierto (win32com). Falla si no hay ninguno."""
-    import win32com.client  # pywin32: solo en Windows
-    try:
-        return win32com.client.GetActiveObject("SldWorks.Application")
-    except Exception as e:  # noqa: BLE001
-        raise RuntimeError("No hay ningún SolidWorks abierto: ábrelo y vuelve a probar.") from e
+def _t(obj, interfaz: str):
+    """`obj` enlazado en temprano a `interfaz` (IModelDoc2, IFeature...). Sin biblioteca, tal cual."""
+    if obj is None or _tipos is None:
+        return obj
+    return getattr(_tipos, interfaz)(getattr(obj, "_oleobj_", obj))
+
+
+def conectar(pid: int | None = None):
+    """El SolidWorks abierto, enlazado en temprano. Nunca lanza uno nuevo; falla si no hay ninguno."""
+    global _tipos
+    import pythoncom  # pywin32: solo en Windows
+    import win32com.client
+    from win32com.client import gencache
+
+    rot, ctx = pythoncom.GetRunningObjectTable(), pythoncom.CreateBindCtx(0)
+    abiertos = {}
+    for moniker in rot.EnumRunning():
+        try:
+            nombre = moniker.GetDisplayName(ctx, None)
+        except pythoncom.com_error:
+            continue
+        if nombre.startswith(ROT_PREFIX) and nombre[len(ROT_PREFIX):].isdigit():
+            abiertos[int(nombre[len(ROT_PREFIX):])] = moniker
+    if not abiertos:
+        raise RuntimeError("No hay ningún SolidWorks abierto: ábrelo y vuelve a probar.")
+    pid = pid or (int(os.environ["SOLIDWORKS_PID"]) if os.environ.get("SOLIDWORKS_PID") else None)
+    if pid is None:
+        if len(abiertos) > 1:
+            raise RuntimeError(f"Hay varios SolidWorks abiertos {sorted(abiertos)}: indica SOLIDWORKS_PID.")
+        pid = next(iter(abiertos))
+    if pid not in abiertos:
+        raise RuntimeError(f"No hay ningún SolidWorks con PID {pid}. Abiertos: {sorted(abiertos)}")
+    crudo = rot.GetObject(abiertos[pid]).QueryInterface(pythoncom.IID_IDispatch)
+    revision = str(win32com.client.Dispatch(crudo).RevisionNumber)   # dinámico: es una propiedad
+    _tipos = gencache.EnsureModule(SLDWORKS_TLB_GUID, 0, int(revision.split(".")[0]), 0)
+    if _tipos is None:
+        raise RuntimeError(f"No se pudo cargar la biblioteca de tipos de SolidWorks {revision}")
+    return _t(crudo, "ISldWorks")
 
 
 def nueva_pieza(app):
     plantilla = app.GetUserPreferenceStringValue(SW_DEFAULT_TEMPLATE_PART)
-    doc = app.NewDocument(plantilla, 0, 0, 0)
+    doc = _t(app.NewDocument(plantilla, 0, 0, 0), "IModelDoc2")
     if doc is None:
         raise RuntimeError("SolidWorks no creó la pieza (¿plantilla por defecto?)")
     return doc
 
 
 def _plano_base(doc, n: int):
-    feat = doc.FirstFeature()
+    feat = _t(doc.FirstFeature(), "IFeature")
     while feat is not None:
         if feat.GetTypeName2() == "RefPlane":
             if n == 0:
                 return feat
             n -= 1
-        feat = feat.GetNextFeature()
+        feat = _t(feat.GetNextFeature(), "IFeature")
     raise RuntimeError("No se encontró el plano base")
 
 
 def _croquis(doc, paso: PasoSW):
     doc.ClearSelection2(True)
     _plano_base(doc, paso.plano).Select2(False, 0)
-    sm = doc.SketchManager
+    sm = _t(doc.SketchManager, "ISketchManager")
     sm.InsertSketch(True)
     c = paso.croquis
     if c["tipo"] == "rect":
@@ -60,7 +103,7 @@ def _croquis(doc, paso: PasoSW):
     if seg is None:
         raise RuntimeError(f"{paso.nombre}: SolidWorks no dibujó el croquis")
     sm.InsertSketch(True)
-    feat = doc.FeatureByPositionReverse(0)   # el croquis recién cerrado
+    feat = _t(doc.FeatureByPositionReverse(0), "IFeature")   # el croquis recién cerrado
     doc.ClearSelection2(True)
     feat.Select2(False, 0)
     return feat
@@ -68,17 +111,18 @@ def _croquis(doc, paso: PasoSW):
 
 def aplicar_paso(doc, paso: PasoSW) -> None:
     _croquis(doc, paso)
-    fm = doc.FeatureManager
+    fm = _t(doc.FeatureManager, "IFeatureManager")
     d = paso.desplazamiento * MM
     inicio = (SW_START_OFFSET if d else SW_START_SKETCH_PLANE, abs(d), d < 0)
     if paso.operacion == "extrusion":
         feat = fm.FeatureExtrusion3(
-            True, not paso.hacia_normal, False,      # una dirección; Flip invierte el sentido
+            True, False, not paso.hacia_normal,      # Sd: una dirección; Flip: no; Dir invierte el sentido
             SW_END_COND_BLIND, 0, paso.profundidad * MM, 0.0,
             False, False, False, False, 0.0, 0.0,
             False, False, False, False,
             True, True, True,                        # Merge, UseFeatScope, UseAutoSelect
             *inicio)
+        feat = _t(feat, "IFeature")
     else:
         feat = fm.FeatureCut4(
             True, False, paso.hacia_normal,          # en el adaptador antiguo: sin Dir corta hacia -normal
@@ -86,6 +130,7 @@ def aplicar_paso(doc, paso: PasoSW) -> None:
             False, False, False, False, 0.0, 0.0, False, False, False, False, False,
             True, True, False, False, False,
             *inicio, False)
+        feat = _t(feat, "IFeature")
     doc.ClearSelection2(True)
     if feat is None:
         raise RuntimeError(f"{paso.nombre}: SolidWorks no creó la operación (¿hay material donde cortar?)")
@@ -96,8 +141,15 @@ def aplicar_paso(doc, paso: PasoSW) -> None:
 
 
 def volumen_mm3(doc) -> float:
-    mp = doc.Extension.CreateMassProperty()
-    return float(mp.Volume) * 1e9
+    return float(propiedades_masa(doc).Volume) * 1e9
+
+
+def propiedades_masa(doc):
+    return _t(_t(doc.Extension, "IModelDocExtension").CreateMassProperty(), "IMassProperty")
+
+
+def centro_de_masas_mm(doc) -> tuple[float, float, float]:
+    return tuple(float(x) * 1000 for x in propiedades_masa(doc).CenterOfMass)
 
 
 def construir(programa: Programa, app=None) -> tuple[object, float]:
