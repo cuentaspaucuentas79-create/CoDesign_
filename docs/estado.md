@@ -28,9 +28,14 @@ elipses 21 → 22, repasos 21 → 20, todas juntas 6 → 15 (de 24). Cambios: lo
 esquinas antes de leerlos (`trazos.py`) y la altura de un trazo vertical se corrige con la distancia entre
 rectas paralelas. Probado y descartado: contar lo explicado por longitud; añadir las alturas de paralelas
 como candidatas (168 frente a 162 aciertos, pero pierde 2 piezas limpias y es más lento).
+**Paso 4, núcleo (20/12):** `conjunto.py` lee uniones de la geometría: taladros coaxiales que cruzan
+piezas en contacto → tornillo ISO 4762 + tuerca ISO 4032 (métrica por ISO 273, largo normalizado); cilindro
+en taladro de otra pieza → eje; caras enfrentadas en contacto → apoyo. Interferencias y lista de materiales.
+La máquina del plan (dos placas, separador, 4 taladros Ø6,6) sale con 4 × ISO 4762 M6x45 y 2 apoyos. Al leer,
+una suma sobre otra pieza se propone dos veces: crece esa pieza o empieza una nueva (decide el dibujante).
 **Siguiente:** reproducir sesiones reales grabadas en la tableta (isométrica con rejilla); recortar los
 pasos lentos (máx ≈ 1,9 s); llevar a SolidWorks cada operación al confirmarse (hoy se construye la pieza entera).
 **No hace todavía:** caras no planas, revolución, patrones,
-redondeos, uniones entre piezas, dibujos reales.
+redondeos, dibujos reales, ensamblaje en SolidWorks con relaciones de posición, BiblioteCadia.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con
 rejilla como entrada inicial; verificador y búsqueda antes que entrenar modelos.
