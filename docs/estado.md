@@ -20,6 +20,14 @@ la pieza de ejemplo y saliente y corte en las seis caras coinciden en volumen y 
 este PC; 81 pasos de piezas de 1 a 4 operaciones). Mismos aciertos en el eval. Lo que quedaba: HLR de
 OpenCASCADE directo sin la limpieza de build123d, distancias con árbol k-d, y caché de marcos, prefijos
 compilados y trazos remuestreados.
+**Lectura de trazos «a mano» (20/12):** `evals/eval_trazos.py` dibuja 24 piezas con seis imperfecciones de
+una mano real (puntas que se pasan o se quedan cortas, rectas torcidas, aristas en dos trazos, varias
+aristas sin levantar el lápiz, elipses abiertas o que se pasan, repasos), por separado y juntas. Antes →
+ahora: limpio 21 → 22, puntas 16 → 20, torcidas 20 → 21, partidos 21 → 21, sin levantar el lápiz 10 → 21,
+elipses 21 → 22, repasos 21 → 20, todas juntas 6 → 15 (de 24). Cambios: los trazos se parten por las
+esquinas antes de leerlos (`trazos.py`) y la altura de un trazo vertical se corrige con la distancia entre
+rectas paralelas. Probado y descartado: contar lo explicado por longitud; añadir las alturas de paralelas
+como candidatas (168 frente a 162 aciertos, pero pierde 2 piezas limpias y es más lento).
 **Siguiente:** reproducir sesiones reales grabadas en la tableta (isométrica con rejilla); recortar los
 pasos lentos (máx ≈ 1,9 s); llevar a SolidWorks cada operación al confirmarse (hoy se construye la pieza entera).
 **No hace todavía:** caras no planas, revolución, patrones,

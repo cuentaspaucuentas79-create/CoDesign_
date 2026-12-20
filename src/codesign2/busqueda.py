@@ -19,6 +19,7 @@ from scipy.spatial import cKDTree
 
 from .programa import SUELO, Cara, Circ, Extrusion, Programa, Rect
 from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestreado, remuestrear, tolerancia
+from .trazos import preparar
 from .vista import Camara
 
 
@@ -166,6 +167,32 @@ def leer_cara(cv_: CaraVisible, pendientes: list[Trazo], camara: Camara, tol: fl
     return Lectura(lu, lv, circulos, alturas, desp)
 
 
+def alturas_por_paralelas(lec: Lectura, tol: float, maximo_lineas: int = 6) -> list[tuple[float, float]]:
+    """Alturas candidatas que no dependen de dónde empiezan o acaban los trazos: la arista de la tapa
+    se ve desplazada d·desplazamiento respecto a la de la base, así que la distancia entre dos rectas
+    paralelas de la cara, dividida por el desplazamiento, es una altura posible. Las rectas cortas
+    (menos de 2·tol) no cuentan. Devuelve (altura, peso)."""
+    salida = []
+    for lineas, desp in ((lec.lu, lec.desplazamiento[0]), (lec.lv, lec.desplazamiento[1])):
+        if abs(desp) < 0.3:
+            continue
+        pos = _agrupar([(x, w) for x, w in lineas if w > 2 * tol], tol, maximo_lineas)
+        for a, b in combinations(pos, 2):
+            salida.append((abs(b - a) / abs(desp), 1.0))
+    return salida
+
+
+def _corregir_alturas(del_trazo: list[float], de_paralelas: list[float], tol: float) -> list[float]:
+    """La altura que da el largo de un trazo vertical falla tanto como la mano se pase o se quede
+    corta en sus puntas; la de dos rectas paralelas no. Cada altura del trazo se cambia por la de
+    paralelas más cercana si está a menos de `tol`; si no hay ninguna, se queda como estaba."""
+    salida = []
+    for h in del_trazo:
+        cerca = [p for p in de_paralelas if abs(p - h) < tol]
+        salida.append(min(cerca, key=lambda p: abs(p - h)) if cerca else h)
+    return sorted(set(salida))
+
+
 def perfiles(lec: Lectura, d: float, tol: float, limites=None, maximo_lineas: int = 6) -> list[Rect | Circ]:
     """Perfiles candidatos si la operación tiene altura d (con signo): las rectas pueden venir de la
     base (tal cual) o de la tapa (desplazadas -d·desplazamiento)."""
@@ -253,7 +280,9 @@ def siguiente_operacion(programa: Programa, trazos: list[Trazo], camara: Camara 
         lec = leer_cara(cv_, pendientes, camara, tol)
         if lec is None:
             continue
-        alturas = _agrupar([(h, 1.0) for h in lec.alturas], tol, 4) or list(np.arange(2.0, diag, 2.0))
+        alturas = _corregir_alturas(_agrupar([(h, 1.0) for h in lec.alturas], tol, 4),
+                                    [h for h, _ in alturas_por_paralelas(lec, tol)], tol) \
+            or list(np.arange(2.0, diag, 2.0))
         modos = ("suma",) if pieza is None else ("suma", "resta")
         for modo in modos:
             tope = cv_.profundidad if modo == "resta" else diag
@@ -328,6 +357,7 @@ def _afinar(c: Candidata, programa: Programa, trazos: list[Trazo], camara: Camar
 def leer_pieza(trazos: list[Trazo], camara: Camara = Camara(), max_operaciones: int = 8) -> Programa:
     """Lee una pieza entera encadenando la mejor lectura fiable (como si el dibujante aceptara
     cada propuesta). Para evaluar; en la tableta cada paso espera la ✓ del dibujante."""
+    trazos = preparar(trazos)
     prog = Programa()
     for _ in range(max_operaciones):
         cands = [c for c in siguiente_operacion(prog, trazos, camara) if c.fiable]

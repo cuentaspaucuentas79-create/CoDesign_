@@ -100,3 +100,28 @@ def test_trazos_sin_sentido_se_quedan_como_dibujo():
     garabato = [np.cumsum(rng.normal(0, 3, (40, 2)), 0) + [5, 5]]
     cands = siguiente_operacion(Programa((PLACA,)), trazos + garabato, CAM)
     assert not any(c.fiable for c in cands)
+
+
+def test_partir_un_trazo_por_sus_esquinas_y_no_las_elipses():
+    from codesign2.trazos import es_elipse, partir
+    ele = np.c_[np.linspace(0, 40, 41), np.zeros(41)]
+    ele = np.vstack([ele, np.c_[np.full(30, 40.0), np.linspace(1, 30, 30)]])   # una L de un tirón
+    assert len(partir(ele, 1.5)) == 2
+    recta = np.c_[np.linspace(0, 40, 41), 0.3 * np.sin(np.linspace(0, 6, 41))]  # recta con temblor
+    assert len(partir(recta, 1.5)) == 1
+    a = np.linspace(0, 2 * np.pi * 1.05, 80)                                   # elipse que se pasa
+    elipse = np.c_[8 * np.cos(a), 4.6 * np.sin(a)]
+    assert es_elipse(elipse, 1.5) and len(partir(elipse, 1.5)) == 1
+
+
+@pytest.mark.parametrize("semilla", [4, 6, 8])
+def test_lee_una_pieza_dibujada_sin_levantar_el_lapiz(semilla):
+    """Varias aristas en un mismo trazo: se parten por las esquinas y la pieza se lee igual
+    (misma forma: desviación media de las caras < 1 mm, como en los evals)."""
+    from codesign2.sintetico import dibujar_a_mano
+    verdad = Programa((PLACA, Extrusion(ARRIBA, Rect(20, 0, 30, 20), 15, "suma")))
+    trazos, _ = dibujar_a_mano(verdad, CAM, ("seguidos",), semilla=semilla)
+    leido = leer_pieza(trazos, CAM)
+    a, b = leido.compilar(), verdad.compilar()
+    assert len(leido.operaciones) == 2
+    assert ((a - b).volume + (b - a).volume) / b.area < 1.0
