@@ -7,6 +7,7 @@ dependencies = ["build123d>=0.15", "numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+tableta = ["websockets>=13"]
 
 [build-system]
 requires = ["setuptools>=68"]

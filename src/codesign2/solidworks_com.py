@@ -68,7 +68,9 @@ def conectar(pid: int | None = None):
     _tipos = gencache.EnsureModule(SLDWORKS_TLB_GUID, 0, int(revision.split(".")[0]), 0)
     if _tipos is None:
         raise RuntimeError(f"No se pudo cargar la biblioteca de tipos de SolidWorks {revision}")
-    return _t(crudo, "ISldWorks")
+    global _app
+    _app = _t(crudo, "ISldWorks")
+    return _app
 
 
 def nueva_pieza(app):
@@ -79,22 +81,55 @@ def nueva_pieza(app):
     return doc
 
 
+_PLANOS: dict[int, list] = {}   # id del documento → sus tres planos base (buscarlos cuesta ~1 s por COM)
+
+
 def _plano_base(doc, n: int):
-    feat = _t(doc.FirstFeature(), "IFeature")
-    while feat is not None:
-        if feat.GetTypeName2() == "RefPlane":
-            if n == 0:
-                return feat
-            n -= 1
-        feat = _t(feat.GetNextFeature(), "IFeature")
-    raise RuntimeError("No se encontró el plano base")
+    planos = _PLANOS.get(id(doc))
+    if planos is None:
+        planos = []
+        feat = _t(doc.FirstFeature(), "IFeature")
+        while feat is not None and len(planos) < 3:
+            if feat.GetTypeName2() == "RefPlane":
+                planos.append(feat)
+            feat = _t(feat.GetNextFeature(), "IFeature")
+        if len(planos) < 3:
+            raise RuntimeError("No se encontraron los planos base")
+        _PLANOS[id(doc)] = planos
+    return planos[n]
+
+
+# Enganches e inferencias del croquis (swUserPreferenceToggle_e, leídos de la biblioteca de constantes de
+# SolidWorks 2020). Con ellos SolidWorks mueve una esquina a < 0,5 mm de un eje o arista hasta él: probado
+# 20/12, una base a 0,35 mm del eje salió +0,9 % de volumen y una cajera a 0,24 mm del suelo, −0,6 %.
+# AddToDB solo no basta. Se apagan mientras se dibuja el croquis y se dejan como estaban.
+ENGANCHES = (9, 60, 95, 249, *range(266, 278))
+_app = None   # el SolidWorks conectado (para las preferencias)
+
+
+def _sin_enganches(f):
+    if _app is None:
+        return f()
+    antes = {n: _app.GetUserPreferenceToggle(n) for n in ENGANCHES}
+    try:
+        for n in ENGANCHES:
+            _app.SetUserPreferenceToggle(n, False)
+        return f()
+    finally:
+        for n, v in antes.items():
+            _app.SetUserPreferenceToggle(n, v)
 
 
 def _croquis(doc, paso: PasoSW):
+    return _sin_enganches(lambda: _croquis_(doc, paso))
+
+
+def _croquis_(doc, paso: PasoSW):
     doc.ClearSelection2(True)
     _plano_base(doc, paso.plano).Select2(False, 0)
     sm = _t(doc.SketchManager, "ISketchManager")
     sm.InsertSketch(True)
+    sm.AddToDB = True
     c = paso.croquis
     if c["tipo"] == "rect":
         seg = sm.CreateCornerRectangle(c["x1"] * MM, c["y1"] * MM, 0, c["x2"] * MM, c["y2"] * MM, 0)
@@ -103,6 +138,7 @@ def _croquis(doc, paso: PasoSW):
         seg = sm.CreatePolygon(c["x"] * MM, c["y"] * MM, 0, (c["x"] + r) * MM, c["y"] * MM, 0, 6, True)
     else:
         seg = sm.CreateCircleByRadius(c["x"] * MM, c["y"] * MM, 0, c["r"] * MM)
+    sm.AddToDB = False
     if seg is None:
         raise RuntimeError(f"{paso.nombre}: SolidWorks no dibujó el croquis")
     sm.InsertSketch(True)
@@ -141,6 +177,18 @@ def aplicar_paso(doc, paso: PasoSW) -> None:
         feat.Name = paso.nombre
     except Exception:  # noqa: BLE001 — un nombre repetido no debe parar la pieza
         pass
+
+
+def quitar_ultima(doc) -> None:
+    """Borra la última operación del árbol con su croquis (deshacer desde la tableta)."""
+    feat = _t(doc.FeatureByPositionReverse(0), "IFeature")
+    doc.ClearSelection2(True)
+    if feat is None or not feat.Select2(False, 0):
+        raise RuntimeError("No se pudo seleccionar la última operación")
+    if not _t(doc.Extension, "IModelDocExtension").DeleteSelection2(1):   # 1: también lo absorbido (croquis)
+        raise RuntimeError("SolidWorks no borró la última operación")
+    doc.ClearSelection2(True)
+    doc.ForceRebuild3(False)
 
 
 def volumen_mm3(doc) -> float:

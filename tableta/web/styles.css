@@ -1,0 +1,30 @@
+:root { --papel: #fbfaf6; --tinta: #1d1d1f; --rejilla: #dcdcd4; --borde: #c9c9c0; --tenue: #6b6b66;
+        --pieza: #1f5fbf; --fantasma: #e07b00; --si: #1e8e3e; --no: #c5221f; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: var(--papel); color: var(--tinta);
+  font: 15px/1.3 -apple-system, system-ui, "Segoe UI", sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+}
+#lienzo { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+.barra, .pie { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; pointer-events: none; }
+.barra { top: env(safe-area-inset-top, 0); }
+.pie { bottom: env(safe-area-inset-bottom, 0); font-size: 13px; }
+.barra > *, .pie > * { pointer-events: auto; }
+.hueco { flex: 1; pointer-events: none !important; }
+.tenue { color: var(--tenue); }
+.punto { width: 10px; height: 10px; border-radius: 50%; background: var(--no); }
+.punto.ok { background: var(--si); }
+button { font: inherit; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--borde);
+  background: #fff; color: var(--tinta); touch-action: manipulation; }
+button:active { background: #eee; }
+#propuesta { position: fixed; right: 12px; top: 64px; width: min(360px, 45vw); padding: 12px;
+  background: #fff; border: 2px solid var(--fantasma); border-radius: 14px; box-shadow: 0 4px 18px #0002; }
+#propuesta.dudosa { border-style: dashed; }
+#texto-propuesta { margin-bottom: 10px; }
+.botones { display: flex; gap: 10px; }
+.botones button { flex: 1; min-height: 64px; font-size: 30px; color: #fff; border: none; }
+.si { background: var(--si); } .no { background: var(--no); }
+#sw.error { color: var(--no); }

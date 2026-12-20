@@ -47,8 +47,22 @@ llega (36 + 2 × 1,6 + 5,2 + 2 hilos > 45); el largo se tendrá que calcular con
 Detalles COM probados: AddComponent5 pone el centro de la caja de la pieza (no su origen) en el punto dado;
 la normal de una cara plana es `IFace2.Normal` (la de `PlaneParams` puede ir al revés); `CreatePolygon`
 recibe un vértice, no el punto medio de un lado.
-**Siguiente:** reproducir sesiones reales grabadas en la tableta (isométrica con rejilla); recortar los
-pasos lentos (máx ≈ 1,9 s); llevar a SolidWorks cada operación al confirmarse (hoy se construye la pieza entera).
+**Tableta (20/12):** `python -m codesign2.servidor` sirve la app (`tableta/web/`, captura del lápiz heredada
+de la app antigua) y la abre Safari del iPad por la Wi-Fi (URL con token que imprime el servidor). Rejilla
+isométrica (cuadro = 10 mm de pieza, la misma proyección que `Camara`), lectura de UNA operación tras 0,7 s sin
+lápiz (`tableta.py`), fantasma naranja con ✓/✗; ✗ no vuelve a proponer esa lectura ni una parecida (±2 mm);
+↶ Trazo, ↶ Operación (también en SolidWorks) y Pieza nueva. Cada ✓ añade su operación al árbol de SolidWorks
+en ese momento (hilo COM propio, sin parar la lectura). Graba en `sesiones/` (fuera de git).
+Probado en el PC: `scripts/reproducir_sesion.py` reproduce una sesión grabada con sus tiempos contra el
+servidor: 110759 y 110820 llegan a SolidWorks con volumen igual al del núcleo, y ↶ quita la operación.
+Arreglado: SolidWorks «enganchaba» esquinas a < 0,5 mm de ejes o aristas (+0,9 % / −0,6 % de volumen) aunque
+AddToDB esté activo; ahora se apagan los enganches mientras se croquiza y se dejan como estaban.
+Lento: SolidWorks tarda 6–9 s por operación (≈ 0,15 s por llamada COM con el PC bloqueado; sin medir desbloqueado).
+**Eval de dibujos reales (`evals/eval_reales.py`, casos en `casos_reales.json`, sesiones en sesiones/antiguas):**
+0/4 piezas bien, primera operación bien 4/4. Las 4 son cajas dibujadas en alambre: las aristas ocultas se leen
+como cajeras o salientes de más. Lectura más lenta 0,95 s.
+**Siguiente:** prueba real de Pau en el iPad; leer las aristas ocultas (que no pidan otra operación); acelerar
+SolidWorks (menos llamadas COM); recortar los pasos lentos de la lectura.
 **No hace todavía:** caras no planas, revolución, patrones,
 redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con

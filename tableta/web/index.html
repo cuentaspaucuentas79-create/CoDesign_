@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="codesign">
+  <title>codesign</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="lienzo" aria-label="Hoja de dibujo"></canvas>
+
+  <header class="barra">
+    <span id="conexion" class="punto" title="Conexión"></span>
+    <span id="estado" role="status">Conectando…</span>
+    <span id="escala" class="tenue"></span>
+    <span class="hueco"></span>
+    <button id="deshacer-trazo" title="Quitar el último trazo">↶ Trazo</button>
+    <button id="deshacer-op" title="Quitar la última operación (también en SolidWorks)">↶ Operación</button>
+    <button id="nueva" title="Empezar una pieza nueva">Pieza nueva</button>
+  </header>
+
+  <section id="propuesta" hidden>
+    <div id="texto-propuesta"></div>
+    <div class="botones">
+      <button id="no" class="no" aria-label="No es eso">✗</button>
+      <button id="si" class="si" aria-label="Sí, es eso">✓</button>
+    </div>
+  </section>
+
+  <footer class="pie">
+    <span id="sw" class="tenue"></span>
+    <span class="hueco"></span>
+    <span id="operaciones" class="tenue"></span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

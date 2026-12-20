@@ -1,0 +1,9 @@
+{
+  "nota": "Dibujos reales de Pau con la app de tableta antigua (rejilla isométrica). Solo nombres y lo esperado: las sesiones (.jsonl) nunca van a git; se leen de sesiones/antiguas/. 'ops' es la secuencia esperada de tipos (saliente, cajera, taladro).",
+  "casos": [
+    {"sesion": "sesion_20261213_110759", "ops": ["saliente"], "que": "caja con aristas ocultas a medias"},
+    {"sesion": "sesion_20261213_110820", "ops": ["saliente"], "que": "caja en alambre (con aristas ocultas)"},
+    {"sesion": "sesion_20261213_111054", "ops": ["saliente"], "que": "caja en alambre, trazos repasados"},
+    {"sesion": "sesion_20261213_111319", "ops": ["saliente"], "que": "caja en alambre"}
+  ]
+}
