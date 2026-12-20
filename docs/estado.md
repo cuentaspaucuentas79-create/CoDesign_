@@ -33,9 +33,23 @@ piezas en contacto → tornillo ISO 4762 + tuerca ISO 4032 (métrica por ISO 273
 en taladro de otra pieza → eje; caras enfrentadas en contacto → apoyo. Interferencias y lista de materiales.
 La máquina del plan (dos placas, separador, 4 taladros Ø6,6) sale con 4 × ISO 4762 M6x45 y 2 apoyos. Al leer,
 una suma sobre otra pieza se propone dos veces: crece esa pieza o empieza una nueva (decide el dibujante).
+**Paso 4, ensamblaje en SolidWorks (20/12):** `ensamblaje.py` (plan, sin SolidWorks) y `ensamblaje_com.py`
+(COM). Cada pieza se construye y se guarda (%TEMP%\codesign2_ensamblaje\<fecha>), se inserta desplazada y
+las relaciones de posición la llevan a su sitio: apoyo → coincidente, taladros comunes → concéntrica con giro
+bloqueado, tornillo → concéntrico + cabeza coincidente con la cara de entrada, tuerca igual en la de salida.
+La primera pieza queda fija; una pieza sin apoyo y taladro común se fija donde está y se avisa. Probado en
+SolidWorks 2020 SP5 (`python scripts/probar_ensamblaje.py`): 3 piezas + 4 × ISO 4762 M6x45 + 4 × ISO 4032 M6,
+20 relaciones, volúmenes y posiciones exactos, 0 interferencias (y 1 en un caso con piezas solapadas).
+Toolbox está instalado, pero en SolidWorks 2020 sus piezas maestras solo traen «Default» y no hay API para
+generar una medida: tornillo y tuerca se construyen con sus cotas ISO (sin rosca ni chaflanes) y se pueden
+cambiar por Toolbox con «Reemplazar componente». Arandelas ISO 7089 todavía no: con ellas el M6x45 no
+llega (36 + 2 × 1,6 + 5,2 + 2 hilos > 45); el largo se tendrá que calcular con arandelas.
+Detalles COM probados: AddComponent5 pone el centro de la caja de la pieza (no su origen) en el punto dado;
+la normal de una cara plana es `IFace2.Normal` (la de `PlaneParams` puede ir al revés); `CreatePolygon`
+recibe un vértice, no el punto medio de un lado.
 **Siguiente:** reproducir sesiones reales grabadas en la tableta (isométrica con rejilla); recortar los
 pasos lentos (máx ≈ 1,9 s); llevar a SolidWorks cada operación al confirmarse (hoy se construye la pieza entera).
 **No hace todavía:** caras no planas, revolución, patrones,
-redondeos, dibujos reales, ensamblaje en SolidWorks con relaciones de posición, BiblioteCadia.
+redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con
 rejilla como entrada inicial; verificador y búsqueda antes que entrenar modelos.

@@ -207,7 +207,7 @@ class Conjunto:
         for a, b in combinations(solidos, 2):
             if (a, b) not in tocan:
                 continue
-            area, normal = 0.0, None
+            area, normal, punto = 0.0, None, None
             for fa in solidos[a].faces():
                 if fa.geom_type != GeomType.PLANE:
                     continue
@@ -227,8 +227,10 @@ class Conjunto:
                         s = 0.0
                     if s > area:
                         area, normal = s, tuple(round(float(x), 3) for x in na)
+                        punto = tuple(round(float(x), 3) for x in tuple(comun.center()))
             if area > 1.0:
-                out.append(Union("apoyo", (a, b), {"area_mm2": round(area, 1), "normal": normal}))
+                out.append(Union("apoyo", (a, b), {"area_mm2": round(area, 1), "normal": normal,
+                                                   "punto": punto}))
         return out
 
     def lista_de_materiales(self) -> list[tuple[str, int]]:

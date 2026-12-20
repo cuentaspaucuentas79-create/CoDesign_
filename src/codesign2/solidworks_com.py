@@ -98,6 +98,9 @@ def _croquis(doc, paso: PasoSW):
     c = paso.croquis
     if c["tipo"] == "rect":
         seg = sm.CreateCornerRectangle(c["x1"] * MM, c["y1"] * MM, 0, c["x2"] * MM, c["y2"] * MM, 0)
+    elif c["tipo"] == "hex":   # hexágono por entrecaras s: el segundo punto es un VÉRTICE, a s/√3 del centro
+        r = c["s"] / 3 ** 0.5    # (probado en SolidWorks 2020 SP5: con s/2 sale el hexágono inscrito en Ø s)
+        seg = sm.CreatePolygon(c["x"] * MM, c["y"] * MM, 0, (c["x"] + r) * MM, c["y"] * MM, 0, 6, True)
     else:
         seg = sm.CreateCircleByRadius(c["x"] * MM, c["y"] * MM, 0, c["r"] * MM)
     if seg is None:
