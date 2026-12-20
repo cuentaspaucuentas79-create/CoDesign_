@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from build123d import Part
+from scipy.spatial import cKDTree
 
 from .vista import Camara
 
@@ -30,12 +31,28 @@ def remuestrear(t: Trazo, paso: float = 1.0) -> Trazo:
     return np.c_[np.interp(si, s, t[:, 0]), np.interp(si, s, t[:, 1])]
 
 
+_remuestreos: dict[int, tuple[Trazo, Trazo]] = {}
+
+
+def remuestreado(t: Trazo) -> Trazo:
+    """`remuestrear(t)` (paso 1 mm), calculado una vez por trazo: en cada pausa la búsqueda evalúa
+    decenas de hipótesis contra los mismos trazos. Los trazos no se modifican una vez dibujados."""
+    guardado = _remuestreos.get(id(t))
+    if guardado is not None and guardado[0] is t:
+        return guardado[1]
+    r = remuestrear(t)
+    r.flags.writeable = False
+    if len(_remuestreos) > 4096:
+        _remuestreos.clear()
+    _remuestreos[id(t)] = (t, r)
+    return r
+
+
 def distancias(puntos: np.ndarray, nube: np.ndarray) -> np.ndarray:
     """Distancia de cada punto al punto más cercano de la nube (las dos ya densas)."""
     if len(nube) == 0:
         return np.full(len(puntos), np.inf)
-    d2 = ((puntos[:, None, :] - nube[None, :, :]) ** 2).sum(-1)
-    return np.sqrt(d2.min(1))
+    return cKDTree(nube).query(puntos)[0]
 
 
 def tolerancia(trazos: list[Trazo]) -> float:
@@ -64,13 +81,13 @@ class Evaluacion:
 
 def evaluar_aristas(trazos: list[Trazo], aristas: list[np.ndarray], tol: float | None = None) -> Evaluacion:
     tol = tolerancia(trazos) if tol is None else tol
-    tr = [remuestrear(t) for t in trazos]
+    tr = [remuestreado(t) for t in trazos]
     ar = np.vstack([remuestrear(a) for a in aristas]) if aristas else np.zeros((0, 2))
     todos = np.vstack(tr)
-    err = np.array([distancias(t, ar).mean() for t in tr])
+    d_tr = distancias(todos, ar)
+    err = np.array([d.mean() for d in np.split(d_tr, np.cumsum([len(t) for t in tr])[:-1])])
     d_ar = distancias(ar, todos) if len(ar) else np.zeros(0)
     sin_trazo = float((d_ar > tol).mean()) if len(d_ar) else 1.0
-    d_tr = distancias(todos, ar)
     chamfer = float(d_tr.mean() + (d_ar.mean() if len(d_ar) else 0.0))
     return Evaluacion(explicado=err < tol, error_trazos=err, aristas_sin_trazo=sin_trazo, chamfer=chamfer)
 

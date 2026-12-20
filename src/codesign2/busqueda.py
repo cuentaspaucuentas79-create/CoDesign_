@@ -15,9 +15,10 @@ from itertools import combinations
 
 import numpy as np
 from build123d import GeomType, Part
+from scipy.spatial import cKDTree
 
 from .programa import SUELO, Cara, Circ, Extrusion, Programa, Rect
-from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestrear, tolerancia
+from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestreado, remuestrear, tolerancia
 from .vista import Camara
 
 
@@ -138,7 +139,7 @@ def leer_cara(cv_: CaraVisible, pendientes: list[Trazo], camara: Camara, tol: fl
     largo_n = float(np.linalg.norm(n_pantalla))
     lu, lv, circulos, alturas = [], [], [], []
     for t in pendientes:
-        t = remuestrear(t)
+        t = remuestreado(t)
         p3 = camara.retroproyectar(t, o, n)
         uv = np.c_[(p3 - o) @ u, (p3 - o) @ v]
         largo = float(np.linalg.norm(np.diff(uv, axis=0), axis=1).sum())
@@ -199,10 +200,13 @@ def alambre(cara: Cara, perfil: Rect | Circ, d: float, camara: Camara) -> np.nda
     return camara.proyectar(np.vstack(partes))
 
 
-def _recuerdo(puntos: np.ndarray, alambre_: np.ndarray, tol: float) -> float:
-    """Fracción de los puntos de los trazos pendientes que caen sobre el alambre de la hipótesis."""
-    d2 = ((puntos[:, None, :] - alambre_[None, ::2, :]) ** 2).sum(-1).min(1)
-    return float((d2 < tol * tol).mean())
+def _recuerdo(puntos: cKDTree, alambre_: np.ndarray, tol: float) -> float:
+    """Fracción de los puntos de los trazos pendientes (ya en un árbol) que caen sobre el alambre de
+    la hipótesis: a menos de `tol` (estricto) de algún punto del alambre."""
+    cerca = puntos.sparse_distance_matrix(cKDTree(alambre_[::2]), np.nextafter(tol, 0), output_type="ndarray")
+    marcados = np.zeros(puntos.n, bool)
+    marcados[cerca["i"]] = True
+    return float(marcados.mean())
 
 
 def _f1(precision: float, recuerdo: float) -> float:
@@ -241,7 +245,7 @@ def siguiente_operacion(programa: Programa, trazos: list[Trazo], camara: Camara 
         return []
     pendientes = [trazos[i] for i in pend_idx]
     cob = Cobertura(pendientes, tol)
-    puntos_pend = np.vstack([remuestrear(t, tol / 2) for t in pendientes])
+    puntos_pend = cKDTree(np.vstack([remuestrear(t, tol / 2) for t in pendientes]))
     diag = float(np.linalg.norm(np.ptp(np.vstack(trazos), axis=0)))
 
     hipotesis = []   # (puntuación 2D, Extrusion)
@@ -292,7 +296,7 @@ def siguiente_operacion(programa: Programa, trazos: list[Trazo], camara: Camara 
         ahora = set(np.flatnonzero(ev.explicado))
         al = alambre(op.cara, op.perfil, op.distancia if op.modo == "suma" else -op.distancia, camara)
         cob_al = Cobertura([al], tol)
-        reclamados = {i for i in pend_idx if cob_al.fraccion(remuestrear(trazos[i])) > 0.8}
+        reclamados = {i for i in pend_idx if cob_al.fraccion(remuestreado(trazos[i])) > 0.8}
         nuevos = ahora - antes
         candidatas.append(Candidata(op, nuevo, ev, nuevos, reclamados, antes - ahora,
                                     fiable=lectura_fiable(reclamados, nuevos) and len(nuevos) > 0))

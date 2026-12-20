@@ -3,7 +3,7 @@ name = "codesign2"
 version = "0.1.0"
 description = "Del boceto a mano alzada al ensamblaje CAD con árbol de operaciones"
 requires-python = ">=3.10"
-dependencies = ["build123d>=0.10", "numpy>=1.26"]
+dependencies = ["build123d>=0.10", "numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

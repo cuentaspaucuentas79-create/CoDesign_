@@ -10,6 +10,7 @@ Unidades: milímetros.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
@@ -25,14 +26,9 @@ class Cara:
     punto: Vec3
 
     def marco(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Origen y ejes (u, v, n) del plano. Determinista: el mismo plano da siempre el mismo marco."""
-        n = np.asarray(self.normal, float)
-        n = n / np.linalg.norm(n)
-        ref = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
-        u = ref - n * (ref @ n)
-        u /= np.linalg.norm(u)
-        v = np.cross(n, u)
-        return np.asarray(self.punto, float), u, v, n
+        """Origen y ejes (u, v, n) del plano. Determinista: el mismo plano da siempre el mismo marco.
+        Se calcula una vez por cara (la búsqueda lo pide miles de veces); los vectores son de solo lectura."""
+        return _marco(self.normal, self.punto)
 
     def plano(self) -> Plane:
         o, u, _, n = self.marco()
@@ -42,6 +38,20 @@ class Cara:
         o, u, v, _ = self.marco()
         uv = np.atleast_2d(np.asarray(uv, float))
         return o + uv[:, :1] * u + uv[:, 1:2] * v
+
+
+@lru_cache(maxsize=4096)
+def _marco(normal, punto) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    n = np.asarray(normal, float)
+    n = n / np.linalg.norm(n)
+    ref = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = ref - n * (ref @ n)
+    u /= np.linalg.norm(u)
+    v = np.cross(n, u)
+    salida = (np.asarray(punto, float), u, v, n)
+    for a in salida:
+        a.flags.writeable = False
+    return salida
 
 
 SUELO = Cara(normal=(0.0, 0.0, 1.0), punto=(0.0, 0.0, 0.0))
@@ -116,19 +126,25 @@ class Programa:
         return replace(self, operaciones=self.operaciones + (op,))
 
     def compilar(self) -> Part | None:
-        pieza = None
-        for op in self.operaciones:
-            s = op.solido()
-            if pieza is None:
-                if op.modo == "resta":
-                    raise ValueError("La primera operación no puede restar: no hay pieza.")
-                pieza = s
-            else:
-                pieza = pieza + s if op.modo == "suma" else pieza - s
-        return pieza
+        """El sólido del programa. Los prefijos ya compilados se reutilizan: en cada pausa la búsqueda
+        compila decenas de hipótesis que comparten todas la pieza confirmada."""
+        return _compilar(self.operaciones)
 
     def describir(self) -> list[str]:
         return [f"{i + 1}. {op.describir()}" for i, op in enumerate(self.operaciones)]
+
+
+@lru_cache(maxsize=256)
+def _compilar(operaciones: tuple[Extrusion, ...]) -> Part | None:
+    if not operaciones:
+        return None
+    pieza, op = _compilar(operaciones[:-1]), operaciones[-1]
+    s = op.solido()
+    if pieza is None:
+        if op.modo == "resta":
+            raise ValueError("La primera operación no puede restar: no hay pieza.")
+        return s
+    return pieza + s if op.modo == "suma" else pieza - s
 
 
 # ---------------------------------------------------------------- guardar y leer (JSON)
