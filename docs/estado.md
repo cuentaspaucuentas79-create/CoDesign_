@@ -61,6 +61,11 @@ Lento: SolidWorks tarda 6–9 s por operación (≈ 0,15 s por llamada COM con e
 **Eval de dibujos reales (`evals/eval_reales.py`, casos en `casos_reales.json`, sesiones en sesiones/antiguas):**
 0/4 piezas bien, primera operación bien 4/4. Las 4 son cajas dibujadas en alambre: las aristas ocultas se leen
 como cajeras o salientes de más. Lectura más lenta 0,95 s.
+**Pendiente (20/12, noche):** el iPad no conectó con el servidor por la Wi-Fi. El servidor escucha en 0.0.0.0:8765 y
+no hay reglas que lo bloqueen, pero la regla de Python va por programa (Python de la Store). Mañana: abrir el puerto
+8765 como administrador (`New-NetFirewallRule -DisplayName "codesign tableta 8765" -Direction Inbound -Protocol TCP
+-LocalPort 8765 -Action Allow -Profile Any`) o, si es aislamiento del router, usar la zona con cobertura del PC
+(URL `http://192.168.137.1:8765/?k=…`).
 **Siguiente:** prueba real de Pau en el iPad; leer las aristas ocultas (que no pidan otra operación); acelerar
 SolidWorks (menos llamadas COM); recortar los pasos lentos de la lectura.
 **No hace todavía:** caras no planas, revolución, patrones,
