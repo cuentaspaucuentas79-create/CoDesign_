@@ -58,7 +58,8 @@ class CaraVisible:
     profundidad: float                                  # cuánto material hay detrás (para restas)
 
 
-def caras_visibles(pieza: Part | None, camara: Camara) -> list[CaraVisible]:
+def caras_visibles(pieza: Part | None, camara: Camara | None) -> list[CaraVisible]:
+    """Caras planas que ve la cámara (todas si camara es None)."""
     if pieza is None:
         return [CaraVisible(SUELO, None, 0.0)]
     vistas: dict[tuple, CaraVisible] = {}
@@ -69,7 +70,7 @@ def caras_visibles(pieza: Part | None, camara: Camara) -> list[CaraVisible]:
         if f.geom_type != GeomType.PLANE:
             continue
         n = np.array(tuple(f.normal_at()))
-        if camara.mira_hacia(n) <= 0.1:
+        if camara is not None and camara.mira_hacia(n) <= 0.1:
             continue
         c = np.array(tuple(f.center()))
         clave = tuple(np.round(n, 3)) + (round(float(c @ n), 2),)

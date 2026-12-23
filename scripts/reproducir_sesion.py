@@ -28,7 +28,7 @@ def trazos_de(ruta: str) -> list[tuple[float, dict]]:
         t = m.get("t")
         if t == "rejilla":
             iso = bool(m.get("iso"))
-        elif iso and t == "stroke" and m.get("tipo") in ("pen", "mouse", "touch"):
+        elif iso and t == "stroke" and not m.get("croquis") and m.get("tipo") in ("pen", "mouse", "touch"):
             salida.append((m["ts"], {k: m[k] for k in ("t", "id", "points") if k in m}))
         elif iso and t in ("atras", "deshacer_trazo"):
             salida.append((m["ts"], {"t": "deshacer_trazo"}))

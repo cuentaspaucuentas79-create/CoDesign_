@@ -17,6 +17,8 @@
     <span id="estado" role="status">Conectando…</span>
     <span id="escala" class="tenue"></span>
     <span class="hueco"></span>
+    <button id="isometrica" hidden title="Volver a la vista isométrica para dibujar libre">Isométrica</button>
+    <button id="salir-cara" hidden title="Volver a la pieza: lo dibujado se queda sobre la cara para empujarlo">Salir</button>
     <button id="deshacer-trazo" title="Quitar el último trazo">↶ Trazo</button>
     <button id="deshacer-op" title="Quitar la última operación (también en SolidWorks)">↶ Operación</button>
     <button id="nueva" title="Empezar una pieza nueva">Pieza nueva</button>
@@ -27,6 +29,25 @@
     <div class="botones">
       <button id="no" class="no" aria-label="No es eso">✗</button>
       <button id="si" class="si" aria-label="Sí, es eso">✓</button>
+    </div>
+  </section>
+
+  <section id="perfil" hidden>
+    <div id="texto-perfil"></div>
+    <button id="empujar">Salir y empujar</button>
+    <div class="fila modo">
+      <button id="modo-suma">Saliente</button>
+      <button id="modo-resta">Corte</button>
+    </div>
+    <div class="fila medida">
+      <button data-mas="-10">−10</button><button data-mas="-1">−1</button>
+      <input id="fondo" type="number" inputmode="decimal" min="0.5" step="0.5" aria-label="Profundidad en mm">
+      <button data-mas="1">+1</button><button data-mas="10">+10</button>
+    </div>
+    <button id="pasante">Pasante</button>
+    <div class="botones">
+      <button id="no-perfil" class="no" aria-label="Borrar este perfil">✗</button>
+      <button id="si-perfil" class="si" aria-label="Hacer la operación">✓</button>
     </div>
   </section>
 

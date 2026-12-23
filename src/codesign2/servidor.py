@@ -9,8 +9,10 @@ construye en SolidWorks en ese momento (una operación del árbol por cada ✓).
 
 Protocolo (JSON, mm, eje Y hacia arriba, el mismo de la app antigua):
   tableta → PC: hello, stroke {id, points: [[x, y, presión, t_ms, ...]]}, si, no,
-                deshacer_trazo, deshacer_operacion, nueva
-  PC → tableta: estado {texto}, pieza {lineas, operaciones}, propuesta {id, texto, fantasma, dudosa},
+                deshacer_trazo, deshacer_operacion, nueva; modo 2D: cara {i, version}, salir_cara, gesto {dedos} (solo se graba),
+                stroke {croquis: true}, si_perfil {modo, distancia | null = pasante}, no_perfil
+  PC → tableta: estado {texto}, pieza {lineas, operaciones, caras, aristas}, propuesta {id, texto, fantasma,
+                dudosa}, croquis {abierto, dir, arriba, caja}, perfil {id, texto, contorno, tope},
                 sw {ok, texto}
 Graba cada sesión en sesiones/*.jsonl (fuera de git).
 """
@@ -164,6 +166,8 @@ class Servidor:
                                   "trazos": [[i, p.round(3).tolist()] for i, p in self.sesion.trazos]}))
         await ws.send(json.dumps(self.sesion.mensaje_pieza()))
         await ws.send(json.dumps(self.sesion.mensaje_propuesta()))
+        await ws.send(json.dumps(self.sesion.mensaje_croquis()))
+        await ws.send(json.dumps(self.sesion.mensaje_perfil()))
         try:
             async for crudo in ws:
                 try:
@@ -177,7 +181,53 @@ class Servidor:
 
     async def recibir(self, m: dict) -> None:
         s, t = self.sesion, m.get("t")
-        if t == "stroke":
+        if t == "stroke" and m.get("croquis"):
+            s.trazo_croquis(m.get("id", ""), [p[:2] for p in m.get("points", [])])
+            await self.enviar(s.mensaje_perfil())
+            self._programar_lectura()
+        elif t == "cara":
+            if not s.abrir_croquis(int(m.get("i", -1)), m.get("version")):
+                await self.enviar({"t": "estado", "texto": "Esa cara ya no está: toca otra vez"})
+            await self.enviar({"t": "propuesta", "id": None})
+            await self.enviar(s.mensaje_croquis())
+            await self.enviar(s.mensaje_perfil())
+        elif t == "salir_cara":
+            if not s.salir_de_cara():
+                await self.enviar({"t": "estado", "texto": "No veo un contorno cerrado: ciérralo, o pulsa Salir otra vez para borrarlo"})
+                return
+            await self.enviar(s.mensaje_croquis())
+            await self.enviar(s.mensaje_perfil())
+            self._programar_lectura()
+        elif t == "si_perfil":
+            if m.get("id") != s.mensaje_perfil()["id"]:
+                return                                 # doble toque o perfil que ya cambió
+            try:
+                op = s.confirmar_perfil(m.get("modo"), m.get("distancia"))
+            except Exception as e:  # noqa: BLE001 — también lo que el núcleo no pueda construir
+                if not isinstance(e, ValueError):
+                    log.exception("perfil")
+                texto = str(e) if isinstance(e, ValueError) else "No he podido construir esa operación"
+                await self.enviar({"t": "estado", "texto": texto})
+                await self.enviar(s.mensaje_perfil())
+                return
+            await self.enviar(s.mensaje_pieza())
+            await self.enviar(s.mensaje_croquis())
+            await self.enviar(s.mensaje_perfil())
+            await self.enviar({"t": "estado", "texto": f"✓ {describir(op)}"})
+            if self.sw:
+                asyncio.ensure_future(self._anadir_en_sw(s.programa))
+            self._programar_lectura(0)
+        elif t == "no_perfil":
+            if s.croquis:
+                s.croquis.gastar()
+                if not s.croquis.trazos:
+                    s.cerrar_croquis()
+                else:
+                    s.croquis.fuera = False
+                await self.enviar(s.mensaje_croquis())
+                await self.enviar(s.mensaje_perfil())
+                self._programar_lectura(0)
+        elif t == "stroke":
             s.trazo(m.get("id", ""), [p[:2] for p in m.get("points", [])])
             await self.enviar({"t": "propuesta", "id": None})
             self._programar_lectura()
@@ -196,6 +246,13 @@ class Servidor:
             if not s.candidatas:
                 await self.enviar({"t": "estado", "texto": "No tengo otra lectura: sigue dibujando o corrige"})
             await self.enviar(s.mensaje_propuesta())
+        elif t == "deshacer_trazo" and s.croquis:
+            if s.croquis.trazos:
+                s.croquis.trazos.pop()
+                s.croquis.perfil, s.croquis.fuera = None, False
+                await self.enviar(s.mensaje_croquis())
+                await self.enviar(s.mensaje_perfil())
+                self._programar_lectura()
         elif t == "deshacer_trazo":
             if s.deshacer_trazo():
                 await self.enviar(s.mensaje_pieza())
@@ -204,6 +261,8 @@ class Servidor:
         elif t == "deshacer_operacion":
             if s.deshacer_operacion() is not None:
                 await self.enviar(s.mensaje_pieza())
+                await self.enviar(s.mensaje_croquis())
+                await self.enviar(s.mensaje_perfil())
                 if self.sw:
                     self._sw(self.sw.quitar)
                 self._programar_lectura()
@@ -213,6 +272,8 @@ class Servidor:
                 self._sw(self.sw.nueva)
             await self.enviar(s.mensaje_pieza())
             await self.enviar({"t": "propuesta", "id": None})
+            await self.enviar(s.mensaje_croquis())
+            await self.enviar(s.mensaje_perfil())
 
     async def _anadir_en_sw(self, programa: Programa) -> None:
         """Si SolidWorks no puede hacer la operación, se quita también del programa: las dos piezas deben ser
@@ -227,6 +288,8 @@ class Servidor:
                 s.deshacer_operacion()
                 texto += ": la he quitado también aquí. Prueba a dibujarla de otra forma."
                 await self.enviar(s.mensaje_pieza())
+                await self.enviar(s.mensaje_croquis())
+                await self.enviar(s.mensaje_perfil())
                 self._programar_lectura()
             await self.enviar({"t": "sw", "ok": False, "texto": texto})
             await self.enviar({"t": "estado", "texto": texto})
@@ -251,6 +314,14 @@ class Servidor:
         self.temporizador = bucle.call_later(espera, lambda: asyncio.ensure_future(self._leer()))
 
     async def _leer(self) -> None:
+        if self.sesion.croquis:
+            cr = self.sesion.croquis
+            if cr.fuera:
+                return                                # se está empujando: el perfil ya está leído
+            if cr.trazos and not cr.leer():
+                await self.enviar({"t": "estado", "texto": "Todavía no veo un contorno cerrado"})
+            await self.enviar(self.sesion.mensaje_perfil())
+            return
         foto = self.sesion.foto()
         if foto is None:
             return

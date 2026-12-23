@@ -20,11 +20,19 @@ html, body {
 button { font: inherit; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--borde);
   background: #fff; color: var(--tinta); touch-action: manipulation; }
 button:active { background: #eee; }
-#propuesta { position: fixed; right: 12px; top: 64px; width: min(360px, 45vw); padding: 12px;
+[hidden] { display: none !important; }
+#propuesta, #perfil { position: fixed; right: 12px; top: 64px; width: min(360px, 45vw); padding: 12px;
   background: #fff; border: 2px solid var(--fantasma); border-radius: 14px; box-shadow: 0 4px 18px #0002; }
 #propuesta.dudosa { border-style: dashed; }
-#texto-propuesta { margin-bottom: 10px; }
+#perfil { border-color: var(--pieza); }
+.fila { display: flex; gap: 6px; margin-bottom: 8px; }
+.fila button, .fila input { flex: 1; min-width: 0; padding: 0 4px; }
+.fila input { font: inherit; font-weight: 600; text-align: center; border: 1px solid var(--borde); border-radius: 10px; }
+#pasante, #empujar { width: 100%; margin-bottom: 8px; }
+#perfil button.puesto { background: var(--pieza); color: #fff; border-color: var(--pieza); }
+#texto-propuesta, #texto-perfil { margin-bottom: 10px; }
 .botones { display: flex; gap: 10px; }
 .botones button { flex: 1; min-height: 64px; font-size: 30px; color: #fff; border: none; }
+button:disabled { opacity: 0.35; }
 .si { background: var(--si); } .no { background: var(--no); }
 #sw.error { color: var(--no); }

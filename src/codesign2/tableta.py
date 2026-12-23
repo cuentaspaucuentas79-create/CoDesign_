@@ -14,10 +14,12 @@ from itertools import count
 
 import numpy as np
 
-from .busqueda import Candidata, siguiente_operacion
-from .programa import Circ, Extrusion, Programa, Rect
+from .busqueda import Candidata, caras_visibles, siguiente_operacion
+from .croquis import Croquis, buscar_cara, geometria
+from .programa import Cara, Circ, Extrusion, Programa, Rect
 from .solidworks import a_solidworks
 from .trazos import preparar
+from .verificador import evaluar
 from .vista import Camara
 
 CAMARA = Camara()
@@ -42,21 +44,27 @@ def nombre_cara(normal) -> str:
     return CARAS_SW.get(tuple(int(round(v)) for v in n) if np.abs(n).max() > 0.999 else (), "inclinada")
 
 
-def describir(op: Extrusion) -> str:
-    """La operación con las coordenadas que se ven en SolidWorks."""
-    p = op.perfil
-    c = a_solidworks(op.cara.a_3d([(p.cu, p.cv)])[0], True)
-    centro = " ".join(f"{e} {_num(v)}" + (";" if e != "Z" else "") for e, v in zip("XYZ", c))
+def _medidas(cara: Cara, p) -> tuple[str, str]:
+    """(forma, centro) de un perfil, con los ejes de SolidWorks."""
+    c = a_solidworks(cara.a_3d([(p.cu, p.cv)])[0], True)
+    centro = "centro " + " ".join(f"{e} {_num(v)}" + (";" if e != "Z" else "") for e, v in zip("XYZ", c))
     if isinstance(p, Rect):
         # lados con el eje de SolidWorks al que van
-        _, u, v, _ = op.cara.marco()
+        _, u, v, _ = cara.marco()
         eje = lambda w: "XYZ"[int(np.argmax(np.abs(a_solidworks(w, True))))]
         forma = f"{_num(p.a)} mm en {eje(u)} × {_num(p.b)} mm en {eje(v)}"
     else:
         forma = f"Ø{_num(2 * p.r)} mm"
+    return forma, centro
+
+
+def describir(op: Extrusion) -> str:
+    """La operación con las coordenadas que se ven en SolidWorks."""
+    p = op.perfil
+    forma, centro = _medidas(op.cara, p)
     verbo = "Saliente" if op.modo == "suma" else ("Taladro" if isinstance(p, Circ) else "Cajera")
     largo = "alto" if op.modo == "suma" else "fondo"
-    return f"{verbo} {forma}, {_num(op.distancia)} mm de {largo}, cara {nombre_cara(op.cara.normal)}, centro {centro}"
+    return f"{verbo} {forma}, {_num(op.distancia)} mm de {largo}, cara {nombre_cara(op.cara.normal)}, {centro}"
 
 
 def al_cero(op: Extrusion, tol: float = AL_CERO_MM) -> Extrusion:
@@ -106,6 +114,9 @@ class Sesion:
     trazos: list[tuple[str, np.ndarray]] = field(default_factory=list)   # (id, puntos (n, 2) en mm)
     rechazadas: list[Extrusion] = field(default_factory=list)
     candidatas: list[Candidata] = field(default_factory=list)            # la primera es la propuesta
+    croquis: Croquis | None = None                                       # la cara en la que se dibuja en 2D
+    resueltos: dict[str, int] = field(default_factory=dict)              # trazos que ya no se leen (ver abajo)
+    version: int = 0                                                     # sube cuando cambia la pieza
     generacion: int = 0                                                  # sube con cada cambio
     _ids: count = field(default_factory=lambda: count(1))
 
@@ -125,6 +136,8 @@ class Sesion:
 
     def nueva(self) -> None:
         self.programa, self.trazos, self.rechazadas = Programa(), [], []
+        self.croquis, self.resueltos = None, {}
+        self.version += 1
         self._cambio()
 
     def _cambio(self) -> None:
@@ -133,9 +146,10 @@ class Sesion:
 
     # ------------------------------------------------------------------ lectura (en un hilo)
     def foto(self) -> Foto | None:
-        if not self.trazos:
+        trazos = [p for i, p in self.trazos if i not in self.resueltos]
+        if not trazos or self.croquis:
             return None
-        return Foto(self.generacion, self.programa, [p for _, p in self.trazos], tuple(self.rechazadas))
+        return Foto(self.generacion, self.programa, trazos, tuple(self.rechazadas))
 
     @staticmethod
     def leer(f: Foto, k: int = 5) -> list[Candidata]:
@@ -160,6 +174,7 @@ class Sesion:
             return None
         c = self.candidatas[0]
         self.programa = c.programa
+        self.version += 1
         self.generacion += 1
         self.candidatas = []
         return c.operacion
@@ -173,14 +188,120 @@ class Sesion:
             return None
         op = self.programa.operaciones[-1]
         self.programa = Programa(self.programa.operaciones[:-1])
+        self.resueltos = {i: n for i, n in self.resueltos.items() if n <= len(self.programa.operaciones)}
+        self.croquis = None
+        self.version += 1
         self.rechazadas.append(op)            # no volver a proponer lo que se acaba de quitar
         self._cambio()
         return op
 
+    # ------------------------------------------------------------------ modo 2D sobre una cara
+    def abrir_croquis(self, i: int, version: int) -> bool:
+        """La cara plana `i` de la pieza que tiene la tableta (`version`); False si la pieza ya es otra."""
+        planas = caras_visibles(self.programa.compilar(), None) if self.programa.operaciones else []
+        if version != self.version or not 0 <= i < len(planas):
+            return False
+        previo = self.croquis                        # volver a la misma cara conserva lo dibujado
+        self.croquis = Croquis(planas[i], previo.trazos if previo and buscar_cara(planas, previo.plana.cara) == i else [])
+        self._cambio()
+        return True
+
+    def cerrar_croquis(self) -> None:
+        self.croquis = None
+        self._cambio()
+
+    def trazo_croquis(self, id_: str, puntos) -> None:
+        p = np.asarray(puntos, float)[:, :2]
+        if self.croquis and len(p) >= 2:
+            self.croquis.trazos.append((id_, p))
+            self.croquis.perfil, self.croquis.avisado = None, False
+
+    def salir_de_cara(self) -> bool:
+        """Al salir de la cara, lo dibujado se queda sobre ella para empujarlo. False si no se entiende todavía
+        (se avisa una vez; la segunda salida lo descarta)."""
+        cr = self.croquis
+        if cr is None:
+            return True
+        if cr.trazos and cr.leer():
+            cr.fuera = True
+            return True
+        if cr.trazos and not cr.avisado:
+            cr.avisado = True
+            return False
+        self.cerrar_croquis()
+        return True
+
+    def confirmar_perfil(self, modo: str, distancia: float | None) -> Extrusion:
+        """Hace la operación del perfil leído. distancia None en un corte = pasante. ValueError si no se puede."""
+        cr = self.croquis
+        if cr is None or cr.perfil is None:
+            raise ValueError("No hay ningún perfil que hacer")
+        tope = cr.plana.profundidad
+        if modo == "resta":
+            distancia = tope if distancia is None else min(float(distancia), tope)
+        if modo not in ("suma", "resta") or distancia is None or not 0 < float(distancia) < 10000:
+            raise ValueError("Falta la profundidad en mm")
+        op = Extrusion(cr.plana.cara, cr.perfil, round(float(distancia), 3), modo, "usuario")
+        antes = self.programa.compilar()
+        nuevo = self.programa.con(op)
+        pieza = nuevo.compilar()
+        cambio = pieza.volume - antes.volume
+        if (cambio if modo == "suma" else -cambio) < 1e-3 or pieza.volume < 1e-3:
+            raise ValueError("Ahí no toca la pieza: dibuja sobre el material de la cara")
+        if len(pieza.solids()) > len(antes.solids()):
+            raise ValueError("Ahí no toca la pieza: dibuja sobre el material de la cara" if modo == "suma"
+                             else "Eso dejaría la pieza en dos trozos")
+        # Los trazos de la isométrica que explicaban aristas que ahora desaparecen ya están resueltos: si se
+        # volvieran a leer, pedirían deshacer lo que se acaba de hacer. Vuelven si se deshace la operación.
+        vivos = [(i, t) for i, t in self.trazos if i not in self.resueltos]
+        if vivos:
+            sueltos = [t for _, t in vivos]
+            a, b = evaluar(sueltos, antes, CAMARA).explicado, evaluar(sueltos, pieza, CAMARA).explicado
+            self.resueltos.update({i: len(nuevo.operaciones) for (i, _), x, y in zip(vivos, a, b) if x and not y})
+        self.programa = nuevo
+        self.version += 1
+        cr.gastar()
+        planas = caras_visibles(pieza, None)
+        k = buscar_cara(planas, cr.plana.cara)
+        if cr.trazos and k is not None:              # queda otro perfil dibujado en la misma cara: es el siguiente
+            cr.plana = planas[k]
+            cr.fuera = cr.leer()
+        else:
+            self.croquis = None
+        self._cambio()
+        return op
+
+    def mensaje_croquis(self) -> dict:
+        cr = self.croquis
+        if cr is None:
+            return {"t": "croquis", "abierto": False}
+        u0, u1, v0, v1 = cr.plana.limites
+        esq = cr.a_pantalla([(u0, v0), (u1, v1)])
+        cam = cr.camara
+        planas = caras_visibles(self.programa.compilar(), None)
+        return {"t": "croquis", "abierto": True, "fuera": cr.fuera, "i": buscar_cara(planas, cr.plana.cara),
+                "dir": cam.direccion, "arriba": cam.arriba, "nombre": nombre_cara(cr.plana.cara.normal),
+                "caja": [*esq.min(0).round(3).tolist(), *esq.max(0).round(3).tolist()],
+                "trazos": [[i, p.round(3).tolist()] for i, p in cr.trazos]}
+
+    def mensaje_perfil(self) -> dict:
+        cr = self.croquis
+        if cr is None or cr.perfil is None:
+            return {"t": "perfil", "id": None}
+        forma, centro = _medidas(cr.plana.cara, cr.perfil)
+        circ = isinstance(cr.perfil, Circ)
+        return {"t": "perfil", "id": f"c{self.version}_{cr.usados[0]}", "circulo": circ,
+                "texto": f"{'Círculo' if circ else 'Rectángulo'} {forma}, {centro}",
+                "tope": round(cr.plana.profundidad, 3),
+                "normal": [float(x) for x in cr.plana.cara.normal],
+                "base": cr.plana.cara.a_3d(cr.perfil.contorno()).round(3).tolist(),
+                "contorno": cr.a_pantalla(cr.perfil.contorno()).round(3).tolist()}
+
     # ------------------------------------------------------------------ mensajes a la tableta
     def mensaje_pieza(self) -> dict:
         return {"t": "pieza", "lineas": _lineas(self.programa.compilar()),
-                "operaciones": [f"{i}. {describir(op)}" for i, op in enumerate(self.programa.operaciones, 1)], "n_trazos": len(self.trazos)}
+                "operaciones": [f"{i}. {describir(op)}" for i, op in enumerate(self.programa.operaciones, 1)], "n_trazos": len(self.trazos), "version": self.version, "resueltos": list(self.resueltos),
+                **geometria(self.programa.compilar())}
 
     def mensaje_propuesta(self) -> dict:
         if not self.candidatas:

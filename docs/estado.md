@@ -68,11 +68,21 @@ al reconectar, la hoja se toma del servidor (antes volvían trazos de un servido
 vea como se dibujó (antes la cara larga salía en otro eje); si SolidWorks rechaza una operación, se quita del
 programa y se avisa (antes las dos piezas dejaban de coincidir). El ensamblaje (paso 4) sigue con Z arriba.
 Sesiones de la prueba en sesiones/sesion_20261223_*.jsonl (casos de fallo para la lectura).
-Pide Pau (23/12): girar la figura en la tableta; dibujar en caras ocultas; modo 2D al tocar una cara del sólido.
-Propuesta: girar solo para mirar y elegir cara; tocar una cara pone la vista de frente y lo dibujado se lee como
-perfil 2D en ese plano (sin ambigüedad), con la profundidad aparte; la isométrica fija sigue para el boceto 3D.
-**Siguiente:** girar + tocar cara + modo 2D (un bloque); leer las aristas ocultas (que no pidan otra operación); acelerar
-SolidWorks (menos llamadas COM); recortar los pasos lentos de la lectura.
+**Ejes comunes (23/12, probado por Pau):** la tableta dibuja los X, Y, Z y el 0,0,0 de SolidWorks y todos los textos
+van en esas coordenadas (`a_solidworks`, `describir`); por dentro el núcleo sigue con Z arriba. La pieza de SolidWorks
+lleva un sistema de coordenadas «CoDesign 0,0,0». Un lado de la base a menos de 2 mm de un eje va al eje.
+`scripts/probar_ejes.py`: 22 vértices iguales en los dos sitios.
+**Gestos (los fija Pau, 23/12):** un dedo en una cara = dibujar en ella; dos dedos = mover y acercar; tres dedos = girar,
+como la rueda pulsada en SolidWorks. En el PC, rueda o botón derecho giran y un clic elige cara.
+**Modo 2D (`croquis.py`):** la cara elegida (también las ocultas, girando antes) se pone de frente, orientada como en
+SolidWorks; se lee un rectángulo o un círculo (redondeo 0,5 mm, imán de 1,5 mm al borde de la cara). Al salir, el dibujo se
+queda sobre la cara y se arrastra: hacia fuera saliente, hacia dentro corte, y pasante si llega al otro lado. Los
+trazos isométricos cuyas aristas quita una operación 2D quedan «resueltos» y no se vuelven a leer.
+`scripts/probar_caras_2d.py [--solidworks]`: las seis caras, 12/12 operaciones en su sitio.
+**Siguiente (pedido por Pau, en este orden):** 1) cualquier contorno cerrado en el modo 2D (rectas, arcos, curva libre,
+agujeros dentro); 2) tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
+medida, posición o croquis, modificando esa misma operación en SolidWorks (idea de Pau, al estilo de los programas de
+diseño para tableta). Después: leer las aristas ocultas; acelerar SolidWorks (menos llamadas COM).
 **No hace todavía:** caras no planas, revolución, patrones,
 redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con
