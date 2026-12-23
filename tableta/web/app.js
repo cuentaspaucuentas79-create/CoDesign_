@@ -23,9 +23,18 @@ const HOJA_ANCHO_MM = 297;                 // la hoja visible mide un A4 apaisad
 const $ = (s) => document.querySelector(s);
 const lienzo = $("#lienzo"), ctx = lienzo.getContext("2d");
 let W = 0, H = 0, dpr = 1;
-const mmPorPx = () => HOJA_ANCHO_MM / W;
-const aMm = (x, y) => [x * mmPorPx(), (H - y) * mmPorPx()];
-const aPx = (p) => [p[0] / mmPorPx(), H - p[1] / mmPorPx()];
+// Vista: esquina inferior izquierda (mm) y zoom. Mover o acercar con dos dedos cambia solo la vista: los trazos
+// se guardan y se envían en mm de la hoja, así que la lectura (isométrica fija) no se entera.
+const vista = { x: 0, y: 0, z: 1 };
+const ZMIN = 0.3, ZMAX = 8;
+const mmPorPx = () => HOJA_ANCHO_MM / W / vista.z;
+const aMm = (x, y) => [vista.x + x * mmPorPx(), vista.y + (H - y) * mmPorPx()];
+const aPx = (p) => [(p[0] - vista.x) / mmPorPx(), H - (p[1] - vista.y) / mmPorPx()];
+function anclar(mm, px, py, z) {          // el punto `mm` de la hoja queda bajo (px, py) con zoom z
+  vista.z = Math.min(ZMAX, Math.max(ZMIN, z));
+  vista.x = mm[0] - px * mmPorPx(); vista.y = mm[1] - (H - py) * mmPorPx();
+  pintar();
+}
 const red = (v) => Math.round(v * 1000) / 1000;
 
 const estado = {
@@ -78,45 +87,71 @@ function pintar() {
     for (const l of estado.fantasma) polilinea(l);
     ctx.setLineDash([]);
   }
-  if (estado.actual) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 1.6; polilinea(estado.actual.pts, false); }
+  if (estado.actual) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 1.6; polilinea(estado.actual.mmVivo, true); }
 }
 
 // --- captura del lápiz -------------------------------------------------------------------------
-const admite = (e) => PERFIL.entradas.includes(e.pointerType);      // el dedo y la palma no dibujan en el iPad
+const admite = (e) => PERFIL.entradas.includes(e.pointerType) && !(e.pointerType === "touch" && dedos.size > 1);
+// Dos dedos: mover y acercar la hoja (el lápiz manda siempre; un dedo o la palma no hacen nada en iPad/Android)
+const dedos = new Map();
+let pellizco = null;
+function medirDedos() {
+  const [a, b] = [...dedos.values()];
+  return { cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])) };
+}
 const punto = (e) => [e.clientX, e.clientY, e.pointerType === "mouse" || !e.pressure ? 0.5 : e.pressure,
                       e.timeStamp, e.tiltX || 0, e.tiltY || 0];
 
 lienzo.addEventListener("pointerdown", (e) => {
-  if (!admite(e) || estado.actual) return;
+  if (e.pointerType === "touch") {
+    dedos.set(e.pointerId, [e.clientX, e.clientY]);
+    if (dedos.size === 2) {
+      if (estado.actual && estado.actual.tipo === "touch") estado.actual = null;   // el primer dedo no era un trazo
+      const m = medirDedos();
+      pellizco = { mm: aMm(m.cx, m.cy), d: m.d, z: vista.z };
+      e.preventDefault(); pintar(); return;
+    }
+    if (dedos.size > 2) return;
+  }
+  if (!admite(e) || estado.actual || pellizco) return;
   e.preventDefault();
   try { lienzo.setPointerCapture(e.pointerId); } catch { /* puntero sin captura: se sigue igual */ }
   estado.actual = { id: `s${Date.now().toString(36)}${estado.n++}`, pointerId: e.pointerId, tipo: e.pointerType,
-                    pausaPrevia: estado.ultimoFin ? e.timeStamp - estado.ultimoFin : null, pts: [punto(e)] };
+                    pausaPrevia: estado.ultimoFin ? e.timeStamp - estado.ultimoFin : null, pts: [punto(e)],
+                    mmVivo: [aMm(e.clientX, e.clientY)] };
 });
 lienzo.addEventListener("pointermove", (e) => {
+  if (dedos.has(e.pointerId)) dedos.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pellizco && dedos.size >= 2) {
+    const m = medirDedos();
+    anclar(pellizco.mm, m.cx, m.cy, pellizco.z * m.d / pellizco.d);
+    return;
+  }
   const t = estado.actual;
   if (!t || e.pointerId !== t.pointerId) return;
   const co = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   const n0 = t.pts.length;
   for (const c of (co.length ? co : [e])) {
     const u = t.pts[t.pts.length - 1];
-    if (Math.hypot(c.clientX - u[0], c.clientY - u[1]) >= 0.5) t.pts.push(punto(c));
+    if (Math.hypot(c.clientX - u[0], c.clientY - u[1]) >= 0.5) { t.pts.push(punto(c)); t.mmVivo.push(aMm(c.clientX, c.clientY)); }
   }
   ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
   polilinea(t.pts.slice(Math.max(0, n0 - 1)), false);                   // solo el tramo nuevo
 });
 function terminar(e) {
+  dedos.delete(e.pointerId);
+  if (pellizco && dedos.size < 2) pellizco = null;
   const t = estado.actual;
   if (!t || e.pointerId !== t.pointerId) return;
   estado.actual = null; estado.ultimoFin = e.timeStamp;
   if (t.pts.length >= 2) {
-    t.mm = t.pts.map(([x, y]) => aMm(x, y));
+    t.mm = t.mmVivo;
     estado.trazos.push(t);
     estado.fantasma = null; mostrarPropuesta(null);                  // al dibujar, la propuesta deja de valer
     const t0 = t.pts[0][3];
     enviar({ t: "stroke", id: t.id, tipo: t.tipo, k: red(mmPorPx()),
              pausa_previa_ms: t.pausaPrevia === null ? null : Math.round(t.pausaPrevia), entrada: "web",
-             points: t.pts.map(([x, y, p, ts, tx, ty]) => [...aMm(x, y).map(red), red(p), Math.round(ts - t0), tx, ty]) });
+             points: t.pts.map(([, , p, ts, tx, ty], i) => [...t.mmVivo[i].map(red), red(p), Math.round(ts - t0), tx, ty]) });
   }
   pintar();
 }
@@ -164,7 +199,6 @@ function conectar() {
     enviar({ t: "hello", perfil: PERFIL_ID, dispositivo: PERFIL.nombre, entradas: PERFIL.entradas,
              hoja_mm: [HOJA_ANCHO_MM, red(H * mmPorPx())], pantalla_px: [W, H], dpr });
     enviar({ t: "rejilla", iso: true });
-    estado.cola.splice(0).forEach(enviar);
   };
   ws.onmessage = (ev) => recibir(JSON.parse(ev.data));
   ws.onclose = () => {
@@ -176,6 +210,11 @@ function conectar() {
 function recibir(m) {
   switch (m.t) {
     case "hola":
+      // El servidor manda: si se reinició, lo dibujado sin conexión era de antes y se tira; la hoja queda como él la tiene.
+      if (estado.servidor && estado.servidor !== m.servidor) estado.cola = [];
+      estado.servidor = m.servidor;
+      estado.trazos = (m.trazos || []).map(([id, mm]) => ({ id, mm }));
+      estado.cola.splice(0).forEach((c) => { estado.trazos.push({ id: c.id, mm: c.points.map((p) => p.slice(0, 2)) }); enviar(c); });
       estado.rejilla_mm = m.rejilla_mm; estado.escala_iso = m.escala_iso;
       $("#escala").textContent = `· cuadro = ${m.rejilla_mm} mm${m.solidworks ? "" : " · sin SolidWorks"}`;
       pintar(); break;

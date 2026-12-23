@@ -110,6 +110,7 @@ class PuenteSW:
 class Servidor:
     def __init__(self, token: str, solidworks: bool = True, grabar: bool = True) -> None:
         self.token, self.sesion = token, Sesion()
+        self.id = secrets.token_hex(4)               # cambia en cada arranque: la tableta tira lo de antes
         self.sw = PuenteSW() if solidworks else None
         self.lector = ThreadPoolExecutor(1, thread_name_prefix="lectura")
         self.clientes: set = set()
@@ -155,7 +156,8 @@ class Servidor:
     async def handler(self, ws) -> None:
         self.clientes.add(ws)
         await ws.send(json.dumps({"t": "hola", "rejilla_mm": REJILLA_MM, "escala_iso": ESCALA_ISO,
-                                  "solidworks": self.sw is not None}))
+                                  "solidworks": self.sw is not None, "servidor": self.id,
+                                  "trazos": [[i, p.round(3).tolist()] for i, p in self.sesion.trazos]}))
         await ws.send(json.dumps(self.sesion.mensaje_pieza()))
         await ws.send(json.dumps(self.sesion.mensaje_propuesta()))
         try:
