@@ -242,6 +242,49 @@ def quitar_ultima(doc) -> None:
     doc.ForceRebuild3(False)
 
 
+def nombre_ultima(doc) -> str:
+    feat = _t(doc.FeatureByPositionReverse(0), "IFeature")
+    return feat.Name if feat is not None else ""
+
+
+# ---------------------------------------------------------------- archivos y propiedades
+def abrir(app, ruta: str):
+    tipo = 2 if ruta.lower().endswith(".sldasm") else 1
+    res = app.OpenDoc6(ruta, tipo, 1, "", 0, 0)                       # 1: sin diálogos
+    doc = _t(res[0] if isinstance(res, tuple) else res, "IModelDoc2")
+    if doc is None:
+        raise RuntimeError(f"SolidWorks no pudo abrir {os.path.basename(ruta)} {res[1:] if isinstance(res, tuple) else ''}")
+    return doc
+
+
+def activar(app, doc) -> None:
+    app.ActivateDoc3(doc.GetTitle(), False, 1, 0)                     # 1: sin reconstruir al cambiar
+
+
+def guardar_como(doc, ruta: str) -> None:
+    err = doc.SaveAs3(ruta, 0, 1)
+    if err:
+        raise RuntimeError(f"SolidWorks no guardó {os.path.basename(ruta)} (error {err})")
+
+
+def guardar(doc) -> None:
+    res = doc.Save3(1, 0, 0)
+    if not (res[0] if isinstance(res, tuple) else res):
+        raise RuntimeError(f"SolidWorks no guardó {doc.GetTitle()} {res}")
+
+
+def _propiedades(doc):
+    return _t(_t(doc.Extension, "IModelDocExtension").CustomPropertyManager(""), "ICustomPropertyManager")
+
+
+def leer_propiedad(doc, nombre: str) -> str:
+    return _propiedades(doc).Get(nombre) or ""
+
+
+def poner_propiedad(doc, nombre: str, valor: str) -> None:
+    _propiedades(doc).Add3(nombre, 30, valor, 1)                      # 30: texto; 1: borrar y poner
+
+
 SW_ISOMETRIC_VIEW = 7
 
 

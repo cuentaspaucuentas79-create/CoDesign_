@@ -1,4 +1,4 @@
-# Estado · 20/12/2026
+# Estado · 23/12/2026
 
 **Objetivo:** del boceto a mano alzada al ensamblaje con árbol de operaciones en SolidWorks.
 **Hecho (paso 1 del plan):** programa de diseño, núcleo en la sombra (build123d), verificador y búsqueda
@@ -93,12 +93,32 @@ deshace el giro. Solo cambia la vista.
 grabados) y las operaciones 2D confirmadas llegaron todas a SolidWorks. Por revisar con esa sesión: varios contornos
 pequeños se leyeron como «contorno de 2, 3 o 9 tramos» o curva libre y no sabemos qué quería dibujar; un saliente de curva
 libre dio 95.160 mm³ en SolidWorks y 95.050 en el núcleo (0,12 %); en 2D hubo dibujos que no se leyeron por no estar cerrados.
-**Siguiente (pedido por Pau, en este orden):** 1) apartados de Piezas y Ensamblaje: editar una pieza o un ensamblaje completo,
-y elegir piezas diseñadas para ponerlas en él (sin empezar; hay base en `conjunto.py` y `ensamblaje.py`, que usan Z arriba);
-2) tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su medida, posición o
-croquis, modificando esa misma operación en SolidWorks (sin empezar). Después: leer las aristas ocultas; acelerar SolidWorks.
+**Formal o literal (23/12, pedido por Pau):** selector en la barra mientras se dibuja en una cara. Formal corrige (un casi
+cuadrado queda cuadrado exacto: lados con proporción ≥ 0,92, `croquis.CUADRADO`). Literal (`literal.py`) solo cierra el trazo:
+quita cruces, parte en las esquinas y deja cada lado como recta o curva a ≤ 0,25 mm de lo dibujado; ≤ 170 ms. Cambiar de modo
+relee lo que ya está dibujado. `scripts/probar_literal.py` en SolidWorks real: 5 operaciones, volumen a 0,0001 %.
+**Piezas y ensamblajes (23/12, pedido por Pau):**
+- `biblioteca.py`: cada pieza y ensamblaje es un JSON en `datos/` (fuera de git; `--datos` lo cambia) y se guarda en cada
+  cambio: reiniciar el servidor ya no borra nada. Borrar lo lleva a `datos/papelera/`. Los archivos de SolidWorks van en
+  `datos/solidworks/`; renombrar guarda con el nombre nuevo y deja el archivo viejo.
+- `montaje.py`: el ensamblaje guarda qué pieza y dónde (giro y posición), no copias: editar una pieza cambia todas las veces que
+  está puesta. Mover por una cara o por flechas, imán que junta caras y alinea taladros, giros de 90° o 15°. No hay
+  restricciones guardadas: el hilo «Poner restricciones rápido con el lápiz» estudia cómo; `Montaje` es donde entrarían.
+- `puente_sw.py` y `ensamblaje_com.sincronizar`: llevan a SolidWorks solo lo que cambia (compara con la propiedad «CoDesign» del
+  archivo). Las piezas quedan colocadas por posición y fijas; tornillos y tuercas se recalculan de los taladros comunes. Si la
+  última operación se cambió a mano en SolidWorks, no la borra y avisa.
+- `scripts/probar_montaje.py` en SolidWorks real: dos piezas, una puesta dos veces, giro de 15°, editar la pieza repetida,
+  deshacer y quitar: mismas posiciones y volúmenes que en la tableta, 0 interferencias.
+- Tiempo por cambio en SolidWorks: 7–15 s con pocas piezas; 20–27 s la primera vez que aparece una medida de tornillo.
+- COM: `CreateTransform` con una lista de Python da la identidad sin avisar; hay que pasar VARIANT(VT_ARRAY | VT_R8).
+- Falta probarlo con la Samsung: solo se ha usado con ratón en el navegador del PC.
+**Sin empeorar (23/12):** 90 tests; contornos 492/528; sintético, trazos (12 piezas) y reales iguales que antes; caras 2D 12/12.
+**Recuperar una hoja:** `scripts/importar_sesion.py sesiones/<sesión>.jsonl --datos datos` rehace la última hoja grabada.
+**Siguiente (pedido por Pau):** tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
+medida, posición o croquis, modificando esa misma operación en SolidWorks (sin empezar). Aparte, en su propio hilo: seguir
+mejorando la interpretación de los dibujos. Después: leer las aristas ocultas; acelerar SolidWorks.
 **Para trabajar sin molestar a Pau:** el servidor lee `tableta/web` del disco en cada recarga, así que se desarrolla en un
-clon aparte (otro puerto, `--sin-solidworks --sin-grabar`). Reiniciar el servidor borra la hoja: pedir permiso antes.
+clon aparte (otro puerto, `--sin-solidworks --sin-grabar --datos <otra carpeta>`). La tableta se recarga sola si cambia la web.
 **No hace todavía:** caras no planas, revolución, patrones,
 redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con

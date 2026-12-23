@@ -16,7 +16,7 @@ import numpy as np
 
 from .busqueda import Candidata, caras_visibles, siguiente_operacion
 from .croquis import Croquis, buscar_cara, geometria
-from .programa import Cara, Circ, Contorno, Extrusion, Programa, Rect
+from .programa import Cara, Circ, Contorno, Extrusion, Programa, Rect, a_dict, desde_dict
 from .solidworks import a_solidworks
 from .trazos import preparar
 from .verificador import evaluar
@@ -312,6 +312,29 @@ class Sesion:
                 "huecos": [{"contorno": cr.a_pantalla(h.contorno()).round(3).tolist(),
                             "base": cr.plana.cara.a_3d(h.contorno()).round(3).tolist()}
                            for h in getattr(cr.perfil, "huecos", ())]}
+
+    # ------------------------------------------------------------------ guardar y abrir
+    def a_dict(self) -> dict:
+        """Todo lo que hay en la hoja, para seguir donde se dejó (también a medio dibujar en una cara)."""
+        def puntos(ts): return [[i, p.round(3).tolist()] for i, p in ts]
+        cr = self.croquis
+        return {"programa": a_dict(self.programa), "trazos": puntos(self.trazos),
+                "rechazadas": a_dict(Programa(tuple(self.rechazadas))), "resueltos": self.resueltos, "literal": self.literal,
+                "croquis": cr and {"normal": list(cr.plana.cara.normal), "punto": list(cr.plana.cara.punto),
+                                   "trazos": puntos(cr.trazos), "fuera": cr.fuera}}
+
+    @classmethod
+    def desde_dict(cls, d: dict) -> "Sesion":
+        def puntos(ts): return [(i, np.asarray(p, float)) for i, p in ts]
+        s = cls(programa=desde_dict(d["programa"]), trazos=puntos(d["trazos"]),
+                rechazadas=list(desde_dict(d["rechazadas"]).operaciones), resueltos=dict(d["resueltos"]), literal=d["literal"])
+        if d["croquis"] and s.programa.operaciones:
+            c, planas = d["croquis"], caras_visibles(s.programa.compilar(), None)
+            i = buscar_cara(planas, Cara(tuple(c["normal"]), tuple(c["punto"])))
+            if i is not None:
+                s.croquis = Croquis(planas[i], puntos(c["trazos"]), literal=s.literal)
+                s.croquis.fuera = c["fuera"] and s.croquis.leer()
+        return s
 
     # ------------------------------------------------------------------ mensajes a la tableta
     def mensaje_pieza(self) -> dict:

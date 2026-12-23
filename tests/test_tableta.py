@@ -89,11 +89,12 @@ class TestEjesComunes(unittest.TestCase):
 class TestServidorSolidWorksFalla(unittest.TestCase):
     def test_si_solidworks_falla_se_quita_del_programa(self):
         import asyncio
+        from codesign2.puente_sw import FalloOperacion
         from codesign2.servidor import Servidor
 
         class SWQueFalla:
-            async def anadir(self, programa):
-                raise RuntimeError("no creó la operación")
+            async def pieza(self, archivo, programa):
+                raise FalloOperacion(0, RuntimeError("no creó la operación"))
 
         async def prueba():
             srv = Servidor("t", solidworks=False, grabar=False)

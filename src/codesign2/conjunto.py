@@ -1,7 +1,7 @@
 """Conjunto: varias piezas, cada una con su programa, y las uniones que se leen de la geometría.
 
-Todas las piezas viven en el mismo espacio del dibujo (mm), así que el conjunto ya está
-colocado: no hay transformaciones que adivinar. Las uniones se infieren con reglas sobre el
+Cada pieza lleva su posición (`Pose`); por defecto, la del dibujo, así que un conjunto leído de un
+solo dibujo ya está colocado. En los ensamblajes de la tableta la pone el dibujante. Las uniones se infieren con reglas sobre el
 núcleo, nunca se inventan:
 
 - atornillada: taladros coaxiales del mismo diámetro en piezas que se tocan → tornillo y tuerca
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from itertools import combinations
 
 import numpy as np
-from build123d import GeomType, Part
+from build123d import GeomType, Location, Part, Plane, Vector
 
 from .programa import Circ, Extrusion, Programa
 
@@ -30,9 +30,40 @@ TOL = 0.2   # mm: coaxialidad, contacto, diámetros
 
 
 @dataclass(frozen=True)
+class Pose:
+    """Dónde está una pieza en el conjunto: p ↦ r·p + t. r por filas; mm. Coordenadas del núcleo (Z arriba)."""
+    r: tuple[float, ...] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    t: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    @property
+    def rot(self) -> np.ndarray:
+        return np.array(self.r, float).reshape(3, 3)
+
+    def punto(self, p) -> np.ndarray:
+        return np.asarray(p, float) @ self.rot.T + np.array(self.t, float)
+
+    def vector(self, v) -> np.ndarray:
+        return np.asarray(v, float) @ self.rot.T
+
+    def a_local(self, p) -> np.ndarray:
+        return (np.asarray(p, float) - np.array(self.t, float)) @ self.rot
+
+    def vector_a_local(self, v) -> np.ndarray:
+        return np.asarray(v, float) @ self.rot
+
+    def movida(self, d) -> "Pose":
+        return Pose(self.r, tuple(round(float(a + b), 6) for a, b in zip(self.t, d)))
+
+    def lugar(self) -> Location:
+        r = self.rot
+        return Location(Plane(origin=Vector(*self.t), x_dir=Vector(*r[:, 0]), z_dir=Vector(*r[:, 2])))
+
+
+@dataclass(frozen=True)
 class Pieza:
     nombre: str
     programa: Programa = field(default_factory=Programa)
+    pose: Pose = Pose()
 
     def con(self, op: Extrusion) -> "Pieza":
         return replace(self, programa=self.programa.con(op))
@@ -109,7 +140,8 @@ class Conjunto:
 
     # --- núcleo ---------------------------------------------------------------------------------
     def compilar(self) -> dict[str, Part]:
-        return {p.nombre: p.programa.compilar() for p in self.piezas if p.programa.operaciones}
+        return {p.nombre: p.programa.compilar() if p.pose == Pose() else p.programa.compilar().moved(p.pose.lugar())
+                for p in self.piezas if p.programa.operaciones}
 
     def como_programa(self) -> Programa:
         """Todas las operaciones en un solo programa: el contexto para leer la siguiente operación."""
@@ -130,8 +162,8 @@ class Conjunto:
         for p in self.piezas:
             for op in p.programa.operaciones:
                 if op.modo == "resta" and isinstance(op.perfil, Circ):
-                    c = op.cara.a_3d([(op.perfil.cu, op.perfil.cv)])[0]
-                    n = np.asarray(op.cara.normal, float)
+                    c = p.pose.punto(op.cara.a_3d([(op.perfil.cu, op.perfil.cv)])[0])
+                    n = p.pose.vector(op.cara.normal)
                     out.append(Taladro(p.nombre, c, -n / np.linalg.norm(n), 2 * op.perfil.r, op.distancia))
         return out
 
@@ -169,8 +201,8 @@ class Conjunto:
             ini = min(min(t) for t in tramos)
             agarre = max(max(t) for t in tramos) - ini
             m = metrica_de_paso(g[0].diametro)
-            datos = {"punto": tuple(round(float(x), 2) for x in g[0].centro + ini * eje),
-                     "eje": tuple(round(float(x), 3) for x in eje), "agarre_mm": round(agarre, 2),
+            datos = {"punto": tuple(round(float(x), 6) for x in g[0].centro + ini * eje),
+                     "eje": tuple(round(float(x), 9) for x in eje), "agarre_mm": round(agarre, 2),
                      "diametro_paso": g[0].diametro}
             if m is None:
                 datos.update(tornillo=f"tornillo para Ø{g[0].diametro:.1f} (sin métrica normalizada)",
@@ -189,8 +221,8 @@ class Conjunto:
             for op in p.programa.operaciones:
                 if op.modo != "suma" or not isinstance(op.perfil, Circ) or op is p.programa.operaciones[0]:
                     continue
-                c = op.cara.a_3d([(op.perfil.cu, op.perfil.cv)])[0]
-                n = np.asarray(op.cara.normal, float)
+                c = p.pose.punto(op.cara.a_3d([(op.perfil.cu, op.perfil.cv)])[0])
+                n = p.pose.vector(op.cara.normal)
                 for h in hs:
                     if h.pieza == p.nombre or (p.nombre, h.pieza) not in tocan:
                         continue
@@ -218,16 +250,17 @@ class Conjunto:
                     nb = np.array(tuple(fb.normal_at()))
                     if not np.allclose(na, -nb, atol=1e-6):
                         continue
-                    if abs((np.array(tuple(fa.center())) - np.array(tuple(fb.center()))) @ na) > TOL:
+                    d = float((np.array(tuple(fa.center())) - np.array(tuple(fb.center()))) @ na)
+                    if abs(d) > TOL:
                         continue
-                    try:
-                        comun = fa & fb
+                    try:                             # las dos, en el mismo plano exacto: con giros queda polvo numérico
+                        comun = fa & fb.moved(Location(Vector(*(d * na))))
                         s = comun.area if comun is not None else 0.0
                     except Exception:  # noqa: BLE001 — una intersección degenerada no es un apoyo
                         s = 0.0
                     if s > area:
-                        area, normal = s, tuple(round(float(x), 3) for x in na)
-                        punto = tuple(round(float(x), 3) for x in tuple(comun.center()))
+                        area, normal = s, tuple(round(float(x), 9) for x in na)
+                        punto = tuple(round(float(x), 6) for x in tuple(comun.center()))
             if area > 1.0:
                 out.append(Union("apoyo", (a, b), {"area_mm2": round(area, 1), "normal": normal,
                                                    "punto": punto}))

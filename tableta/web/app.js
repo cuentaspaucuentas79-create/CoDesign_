@@ -168,6 +168,7 @@ function tocar(px, py) {                    // la cara más cercana bajo ese pun
 }
 const a3D = (q, h) => camara.z.map((v, k) => q[0] * camara.x[k] + q[1] * camara.y[k] + h * v);
 function centroPieza() {
+  if (estado.modo === "montaje") return centroDe(puntosMontaje());
   const v = estado.caras.flatMap((c) => c.v);
   if (!v.length) return [0, 0, 0];
   return [0, 1, 2].map((k) => { const e = v.map((p) => p[k]); return (Math.min(...e) + Math.max(...e)) / 2; });
@@ -193,13 +194,24 @@ function aristas3D() {
 let anterior = null;                        // vista a la que se vuelve al salir de una cara
 function ponerModo(modo) {
   estado.modo = modo;
-  $("#isometrica").hidden = modo !== "libre"; $("#salir-cara").hidden = modo !== "cara";
+  const m = modo === "montaje";
+  $("#isometrica").hidden = modo !== "libre" && !m; $("#salir-cara").hidden = modo !== "cara";
+  $("#gl").hidden = $("#poner").hidden = $("#deshacer-montaje").hidden = !m;
+  $("#deshacer-trazo").hidden = $("#deshacer-op").hidden = m;
+  if (!m) { $("#componente").hidden = $("#avisos").hidden = true; }
+}
+function limpiarHoja() {                     // se abre otra pieza u otro ensamblaje: nada de lo de antes vale
+  estado.animId = (estado.animId || 0) + 1; estado.anim = false;
+  Object.assign(estado, { trazos: [], actual: null, pieza: [], caras: [], aristas: [], croquis: null, empuje: null, porCaer: null, guardada: null, resueltos: new Set() });
+  mostrarPerfil(null); mostrarPropuesta(null); $("#modo-dibujo").hidden = true; $("#operaciones").textContent = "";
 }
 function irA(cam, v, alAcabar) {            // giro corto hasta la nueva vista, para no perder de vista la pieza
   const c0 = camara, v0 = { ...vista }, t0 = performance.now(), mezcla = (a, b, s) => a.map((x, k) => x + (b[k] - x) * s);
+  const yo = estado.animId = (estado.animId || 0) + 1;
   estado.anim = true;
   const fin = () => { camara = cam; Object.assign(vista, v); estado.anim = false; pintar(); if (alAcabar) alAcabar(); };
   const paso = () => {
+    if (estado.animId !== yo) return;        // otra vista, u otra pieza, ha pasado por delante
     const s = Math.min(1, (performance.now() - t0) / 250);
     if (s >= 1) return fin();
     camara = hacerCamara(mezcla(c0.z, cam.z, s), mezcla(c0.y, cam.y, s));
@@ -223,6 +235,7 @@ function girar(dx, dy) {
 }
 function volverAIso() {
   const c = centroPieza(), [px, py] = aPx(proyectar(c));
+  if (estado.modo === "montaje") { Object.assign(giro, { az: -45, el: 35.264 }); irA(CAM_ISO, vistaCon(CAM_ISO, vista.z, c, px, py)); return; }
   ponerModo("iso");
   irA(CAM_ISO, vistaCon(CAM_ISO, vista.z, c, px, py), () => mostrarPropuesta(estado.guardada || null));
 }
@@ -230,6 +243,7 @@ function centrar() {                         // encuadra lo que hay, con el mism
   let pts = estado.modo === "cara" && estado.croquis ? estado.caras.filter((c) => c.i === estado.croquis.i).flatMap((c) => c.v.map(proyectar))
     : estado.caras.flatMap((c) => c.v.map(proyectar));
   if (estado.modo === "cara" && estado.croquis) pts = pts.concat(estado.croquis.trazos.flatMap((t) => t.mm));
+  if (estado.modo === "montaje") pts = puntosMontaje().map(proyectar);
   if (estado.modo === "iso") pts = pts.concat(estado.trazos.filter((t) => !estado.resueltos.has(t.id)).flatMap((t) => t.mm));
   if (!pts.length) {
     const k = HOJA_ANCHO_MM / W, o = proyectar([0, 0, 0]);
@@ -238,7 +252,7 @@ function centrar() {                         // encuadra lo que hay, con el mism
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   // libre: entre la barra de arriba y el pie, y a la izquierda del panel si está abierto
-  const panel = !$("#perfil").hidden || !$("#propuesta").hidden, ancho = panel ? W - Math.min(360, 0.45 * W) - 24 : W;
+  const panel = !$("#perfil").hidden || !$("#propuesta").hidden || !$("#componente").hidden, ancho = panel ? W - Math.min(360, 0.45 * W) - 24 : W;
   const alto = H - 64 - 40, base = HOJA_ANCHO_MM / W;
   const z = Math.max(ZMIN, Math.min(ZMAX, base * Math.min(0.8 * ancho / Math.max(1, x1 - x0), 0.85 * alto / Math.max(1, y1 - y0))));
   const k = base / z;
@@ -298,7 +312,7 @@ function recibirCroquis(m) {
     const mm = estado.porCaer.map(proyectar); estado.porCaer = null;
     const id = `s${Date.now().toString(36)}${estado.n++}`;
     estado.croquis.trazos.push({ id, mm });
-    enviar({ t: "stroke", croquis: true, id, tipo: "pen", points: mm.map((p) => p.map(red)) });
+    enviar({ t: "stroke", hoja: estado.hoja, croquis: true, id, tipo: "pen", points: mm.map((p) => p.map(red)) });
     pintar();
   });
 }
@@ -385,6 +399,7 @@ function polilinea(pts, enMm = true) {
 
 function pintar() {
   ctx.clearRect(0, 0, W, H);
+  if (estado.modo === "montaje") { pintarMontaje(); return; }
   const iso = estado.modo === "iso" && !estado.anim, cara = estado.modo === "cara" && !estado.anim;
   if (!iso) pintarPieza3D();
   if (iso) rejillaIso(); else if (cara) rejillaRecta();
@@ -432,6 +447,10 @@ const punto = (e) => [e.clientX, e.clientY, e.pointerType === "mouse" || !e.pres
 lienzo.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") {
     dedos.set(e.pointerId, [e.clientX, e.clientY]);
+    if (estado.modo === "montaje") {
+      if (dedos.size === 1 && e.timeStamp - ultimoLapiz > PALMA_MS && !mont.arrastre) { cogerMontaje(e); e.preventDefault(); return; }
+      if (dedos.size === 2) cancelarMontaje();
+    }
     if (dedos.size === 1 && e.timeStamp - ultimoLapiz > PALMA_MS && cogeEmpuje(e)) return;
     if (dedos.size === 1 && !estado.actual && !estado.anim && estado.modo !== "cara" && e.timeStamp - ultimoLapiz > PALMA_MS)
       dedo = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, gira: false };
@@ -455,6 +474,7 @@ lienzo.addEventListener("pointerdown", (e) => {
     return;
   }
   if (e.pointerType === "pen") { ultimoLapiz = e.timeStamp; dedo = null; }
+  if (estado.modo === "montaje") { if (e.pointerType !== "touch" && !mont.arrastre) { cogerMontaje(e); e.preventDefault(); } return; }
   if (!admite(e) || estado.actual || pellizco || estado.anim) return;
   if (estado.empuje) {                                               // con un dibujo por empujar, el lápiz también empuja
     if (!cogeEmpuje(e)) ponerEstado("Arrastra el dibujo naranja, o pulsa ✗ para borrarlo");
@@ -469,6 +489,7 @@ lienzo.addEventListener("pointerdown", (e) => {
 lienzo.addEventListener("pointermove", (e) => {
   if (e.pointerType === "pen") { ultimoLapiz = e.timeStamp; dedo = null; }
   if (estado.empuje && estado.empuje.arrastre && estado.empuje.arrastre.id === e.pointerId) { arrastrarEmpuje(e); return; }
+  if (mont.arrastre && mont.arrastre.id === e.pointerId) { moverMontaje(e); return; }
   if (dedo && e.pointerId === dedo.id) {
     if (!dedo.gira && Math.hypot(e.clientX - dedo.x, e.clientY - dedo.y) > (e.pointerType === "mouse" ? 4 : 14)) { dedo.gira = true; dedo.x = e.clientX; dedo.y = e.clientY; }
     if (dedo.gira && !estado.anim && e.pointerType === "mouse") { girar(e.clientX - dedo.x, e.clientY - dedo.y); dedo.x = e.clientX; dedo.y = e.clientY; }
@@ -502,10 +523,11 @@ function terminar(e) {
   if (tres && dedos.size >= 3) [tres.x, tres.y] = centroDedos();
   if (!dedos.size) tres = null;
   if (e.pointerType === "pen") ultimoLapiz = e.timeStamp;
+  if (mont.arrastre && mont.arrastre.id === e.pointerId) { soltarMontaje(e); return; }
   if (estado.empuje && estado.empuje.arrastre && estado.empuje.arrastre.id === e.pointerId) { estado.empuje.arrastre = null; return; }
   if (dedo && e.pointerId === dedo.id) {
     const d = dedo; dedo = null;
-    if (!d.gira && e.type === "pointerup" && e.timeStamp - d.t < TOQUE_MS && !estado.anim) abrirCara(tocar(d.x, d.y));
+    if (!d.gira && e.type === "pointerup" && e.timeStamp - d.t < TOQUE_MS && !estado.anim && estado.modo !== "montaje") abrirCara(tocar(d.x, d.y));
     return;
   }
   if (pellizco && dedos.size < 2) pellizco = null;
@@ -535,7 +557,7 @@ function terminar(e) {
     if (croquis) { if (!estado.croquis) return; estado.croquis.trazos.push(t); mostrarPerfil(null); } else estado.trazos.push(t);
     estado.fantasma = null; mostrarPropuesta(null);                  // al dibujar, la propuesta deja de valer
     const t0 = t.pts[0][3];
-    enviar({ t: "stroke", ...(croquis ? { croquis } : {}), id: t.id, tipo: t.tipo, k: red(mmPorPx()),
+    enviar({ t: "stroke", hoja: estado.hoja, ...(croquis ? { croquis } : {}), id: t.id, tipo: t.tipo, k: red(mmPorPx()),
              pausa_previa_ms: t.pausaPrevia === null ? null : Math.round(t.pausaPrevia), entrada: "web",
              points: t.pts.map(([, , p, ts, tx, ty], i) => [...t.mmVivo[i].map(red), red(p), Math.round(ts - t0), tx, ty]) });
   }
@@ -610,10 +632,6 @@ $("#deshacer-trazo").onclick = () => {
   if (estado.croquis) { if (estado.croquis.trazos.pop()) { enviar({ t: "deshacer_trazo" }); mostrarPerfil(null); } return; }
   if (estado.trazos.pop()) { enviar({ t: "deshacer_trazo" }); mostrarPropuesta(null); } };
 $("#deshacer-op").onclick = () => enviar({ t: "deshacer_operacion" });
-$("#nueva").onclick = () => {
-  if (!confirm("¿Empezar una pieza nueva? La de SolidWorks se queda abierta.")) return;
-  estado.trazos = []; estado.pieza = []; estado.caras = []; estado.aristas = []; enviar({ t: "nueva" }); mostrarPropuesta(null);
-};
 
 // --- conexión ------------------------------------------------------------------------------------
 function ponerEstado(t) { $("#estado").textContent = t; }
@@ -642,20 +660,41 @@ function conectar() {
 function recibir(m) {
   switch (m.t) {
     case "hola":
-      // El servidor manda: si se reinició, lo dibujado sin conexión era de antes y se tira; la hoja queda como él la tiene.
-      if (estado.servidor && estado.servidor !== m.servidor) estado.cola = [];
-      estado.servidor = m.servidor;
-      estado.trazos = (m.trazos || []).map(([id, mm]) => ({ id, mm }));
-      estado.cola.splice(0).forEach((c) => { estado.trazos.push({ id: c.id, mm: c.points.map((p) => p.slice(0, 2)) }); enviar(c); });
+      if (estado.web && estado.web !== m.web && !estado.cola.length) { location.reload(); return; }      // hay una app más nueva
+      estado.web = m.web;
+      // El servidor manda: la hoja queda como él la tiene (sigue ahí aunque se reinicie). Lo dibujado sin conexión se
+      // envía al final, si era de la pieza que sigue abierta.
+      estado.cola = estado.cola.filter((c) => c.hoja === m.abierta);
       estado.rejilla_mm = m.rejilla_mm; estado.escala_iso = m.escala_iso;
       $("#escala").textContent = `· cuadro = ${m.rejilla_mm} mm${m.solidworks ? "" : " · sin SolidWorks"}`;
       pintar(); break;
+    case "biblioteca": recibirBiblioteca(m); break;
+    case "hoja":
+      if (estado.hoja !== m.id || estado.modo === "montaje") {
+        limpiarHoja(); ponerModo("iso"); camara = CAM_ISO; estado.porCentrar = true; ponerEstado("Dibuja, o toca una cara de la pieza");
+      }
+      estado.hoja = m.id; estado.trazos = m.trazos.map(([id, mm]) => ({ id, mm })); estado.alDia = true;
+      pintar(); break;
+    case "montaje": recibirMontaje(m); break;
+    case "uniones": recibirUniones(m); break;
     case "pieza":
       estado.pieza = m.lineas;
       estado.caras = m.caras; estado.aristas = m.aristas; estado.version = m.version; estado.resueltos = new Set(m.resueltos);
       $("#operaciones").textContent = m.operaciones.length ? `${m.operaciones.length} operación(es): ${m.operaciones.at(-1)}` : "";
       pintar(); break;
-    case "propuesta": mostrarPropuesta(m); break;
+    case "propuesta":
+      if (estado.alDia) {                      // es lo último que llega al abrir una hoja
+        estado.alDia = false;
+        for (const c of estado.cola.splice(0)) {
+          const t = { id: c.id, mm: c.points.map((p) => p.slice(0, 2)) };
+          if (c.croquis && estado.croquis) estado.croquis.trazos.push(t); else if (!c.croquis) estado.trazos.push(t);
+          enviar(c);
+        }
+        mostrarPropuesta(m);
+        if (estado.porCentrar && estado.modo === "iso") centrar();
+        estado.porCentrar = false; break;
+      }
+      mostrarPropuesta(m); break;
     case "croquis": recibirCroquis(m); break;
     case "perfil": mostrarPerfil(m); break;
     case "estado": ponerEstado(m.texto); break;
