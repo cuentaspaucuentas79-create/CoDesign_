@@ -18,7 +18,7 @@ from build123d import GeomType, Part
 from scipy.spatial import cKDTree
 
 from .programa import SUELO, Cara, Circ, Extrusion, Programa, Rect
-from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestreado, remuestrear, tolerancia
+from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestreado, remuestrear, sobre_ocultas, tolerancia
 from .trazos import preparar
 from .vista import Camara
 
@@ -265,7 +265,7 @@ def siguiente_operacion(programa: Programa, trazos: list[Trazo], camara: Camara 
     pieza = programa.compilar()
     if pieza is not None:
         ev0 = evaluar(trazos, pieza, camara, tol)
-        antes = set(np.flatnonzero(ev0.explicado))
+        antes = set(np.flatnonzero(sobre_ocultas(trazos, ev0.explicado, pieza, camara, tol)))
     else:
         antes = set()
     pend_idx = [i for i in range(len(trazos)) if i not in antes]

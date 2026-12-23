@@ -168,12 +168,22 @@ class Contorno:
                 giros = [np.sign(a[0] * b[1] - a[1] * b[0]) for a, b in zip(lados, lados[1:] + lados[:1])]
                 nombre = nombre if len(set(giros)) == 1 else "Contorno en L"
         elif set(tipos) == {"S"} and n == 1:
-            nombre = "Curva libre"
+            nombre = "Elipse" if self._es_elipse() else "Curva libre"
         elif tipos in ("LALA", "ALAL") and not self.huecos and self._es_ranura():
             nombre = "Ranura"
         else:
             nombre = f"Contorno de {n} tramos"
         return nombre + (f" con {len(self.huecos)} agujero{'s' if len(self.huecos) > 1 else ''}" if self.huecos else "")
+
+    def _es_elipse(self) -> bool:
+        """¿Los puntos de la curva están sobre una misma elipse? (una cónica exacta, no una parecida)"""
+        q = np.asarray(self.tramos[0][1:-1], float)
+        if len(q) < 8:
+            return False
+        q = (q - q.mean(0)) / np.abs(q - q.mean(0)).max()
+        x, y = q.T
+        _, s, vt = np.linalg.svd(np.c_[x * x, x * y, y * y, x, y, np.ones(len(q))], full_matrices=False)
+        return bool(s[-1] < 1e-3 and vt[-1][1] ** 2 < 4 * vt[-1][0] * vt[-1][2])
 
     def _es_ranura(self) -> bool:
         a, b = (np.subtract(t[2], t[1]) for t in self.tramos if t[0] == "L")

@@ -54,13 +54,14 @@ class Camara:
         """> 0 si la cara de esa normal se ve desde la cámara."""
         return float(np.asarray(normal, float) @ self.ejes()[2])
 
-    def aristas_visibles(self, pieza: Part, paso: float = 2.0) -> list[np.ndarray]:
+    def aristas_visibles(self, pieza: Part, paso: float = 2.0, ocultas: bool = False) -> list[np.ndarray]:
         """Aristas visibles de la pieza en la pantalla (eliminación de líneas ocultas de OpenCASCADE),
         muestreadas cada `paso` mm. Es lo que un dibujante que solo dibuja aristas vería.
 
         Llama directamente al HLR de OpenCASCADE, como `Part.drawing_view` de build123d pero sin su
         limpieza de aristas repetidas, que costaba el 90 % del tiempo (54 ms → 4 ms por pieza) y que
         aquí no hace falta: una pieza fundida no devuelve aristas repetidas (misma longitud total).
+        Con `ocultas`, las que tapa la propia pieza (quien dibuja en alambre también las dibuja).
         Sí se unen los tramos de una misma arista que el HLR parte (`_unir_tramos`)."""
         d = np.asarray(self.direccion, float)
         d /= np.linalg.norm(d)
@@ -75,7 +76,9 @@ class Camara:
         hlr.Hide()
         formas = HLRBRep_HLRToShape(hlr)
         lineas = []
-        for grupo in (formas.VCompound(), formas.Rg1LineVCompound(), formas.OutLineVCompound()):
+        grupos = (formas.HCompound(), formas.Rg1LineHCompound(), formas.OutLineHCompound()) if ocultas \
+            else (formas.VCompound(), formas.Rg1LineVCompound(), formas.OutLineVCompound())
+        for grupo in grupos:
             if grupo.IsNull():
                 continue
             exp = TopExp_Explorer(grupo, TopAbs_ShapeEnum.TopAbs_EDGE)

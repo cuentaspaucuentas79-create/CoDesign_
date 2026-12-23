@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .programa import Circ, Contorno, Perfil, Rect
+from .verificador import distancias, remuestrear
 
 N = 96                    # puntos en los que se muestrea el contorno
 SIGMA = 0.013             # temblor esperado, relativo al tamaño del dibujo
@@ -22,7 +23,12 @@ C_RECTA, C_ARCO = 3.0, 4.6
 GIRO_ARCO = 55.0          # un arco más tendido que esto se toma por una recta torcida
 GANCHO, GANCHO_A = 0.06, 0.055   # tramos más cortos que esto (parte del contorno): la mano al doblar la esquina
 TOL_R, CORTO = 0.05, 0.07  # al unir tramos en un solo arco: desviación relativa al radio y recta que puede absorber
+QUIEBRO = 32.0            # grados: un lado de rectángulo más quebrado que esto son dos lados
 CIERRE = 0.18             # hueco máximo entre puntas, relativo al tamaño
+COLA = 0.3                # parte del trazo, en cada punta, donde se busca el cruce con la otra
+ELIPSE, OVALO = 0.03, 0.35   # un óvalo: desviación máxima a su elipse (relativa al tamaño) y proporción mínima
+REDONDO = 0.8             # un óvalo con los ejes más parecidos que esto quería ser un círculo
+LEJOS = 0.07              # la forma ordenada no puede separarse del trazo más que esto (relativo al tamaño)
 CIRCULO = 0.075           # desviación media cuadrática de un círculo de mano, relativa al radio
 
 
@@ -42,17 +48,19 @@ def _muestrear(p, n: int, cerrado: bool = True) -> np.ndarray:
 
 
 def _recortar_solape(p: np.ndarray, tam: float) -> np.ndarray:
-    """Un trazo que se pasa del punto de partida: se corta donde vuelve a él."""
-    if len(p) < 20:
-        return p
-    k = len(p) // 5
-    d = np.linalg.norm(p[-k:, None] - p[None, :k], axis=2)
+    """Un trazo que se pasa del punto de partida: se quitan las colas, a partir de donde vuelve a él.
+
+    Se mide sobre el trazo remuestreado: un óvalo rápido y pequeño llega con 20 o 30 puntos, y mirando solo los
+    puntos que manda la tableta la cola se quedaba dentro del contorno (y salía de 2, 3 o 9 tramos)."""
+    n = 160
+    q = _muestrear(p, n, cerrado=False)
+    k = int(COLA * n)
+    d = np.linalg.norm(q[-k:, None] - q[None, :k], axis=2)
     cerca = np.argwhere(d < max(0.02 * tam, d.min() * 1.05))
-    i, j = min(cerca, key=lambda c: c[1] - c[0])      # conservar lo más largo posible: poco recorte en las dos puntas
+    i, j = min(cerca, key=lambda c: (k - 1 - c[0]) + c[1])      # poco recorte en las dos puntas
     if d[i, j] > CIERRE * tam:
         return p
-    mejor = min(cerca, key=lambda c: (k - 1 - c[0]) + c[1])
-    return p[mejor[1]: len(p) - k + mejor[0] + 1]
+    return q[j: n - k + i + 1]
 
 
 def cerrar(trazos: list[np.ndarray], limites=None, cierre: float = CIERRE) -> np.ndarray | None:
@@ -184,6 +192,68 @@ def _circulo(q: np.ndarray) -> tuple[np.ndarray, float, float]:
     s = np.linalg.lstsq(A, (q ** 2).sum(1), rcond=None)[0]
     r = float(np.sqrt(max(s[2] + s[0] ** 2 + s[1] ** 2, 1e-9)))
     return s[:2], r, float(np.sqrt(((np.linalg.norm(q - s[:2], axis=1) - r) ** 2).mean()))
+
+
+def _elipse(p: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
+    """La elipse de un contorno cerrado: (centro, semiejes como filas de una matriz, desviación media cuadrática).
+    Sale de los momentos del área encerrada, que el temblor casi no mueve."""
+    x, y = (p - p.mean(0)).T
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    w = x * y1 - x1 * y
+    area = w.sum() / 2
+    if abs(area) < 1e-9:
+        return None
+    cx, cy = ((x + x1) * w).sum() / (6 * area), ((y + y1) * w).sum() / (6 * area)
+    sxx = ((x * x + x * x1 + x1 * x1) * w).sum() / (12 * area) - cx * cx
+    syy = ((y * y + y * y1 + y1 * y1) * w).sum() / (12 * area) - cy * cy
+    sxy = ((x * y1 + 2 * x * y + 2 * x1 * y1 + x1 * y) * w).sum() / (24 * area) - cx * cy
+    val, vec = np.linalg.eigh([[sxx, sxy], [sxy, syy]])
+    if val[0] <= 0:
+        return None
+    semi = 2 * np.sqrt(val)                           # menor, mayor
+    q = (np.c_[x, y] - (cx, cy)) @ vec
+    rel = np.linalg.norm(q / semi, axis=1)
+    e = float(np.sqrt(((np.linalg.norm(q, axis=1) * (1 - 1 / np.maximum(rel, 1e-9))) ** 2).mean()))
+    return p.mean(0) + (cx, cy), (vec * semi).T, e
+
+
+def _ovalo(p: np.ndarray, tam: float) -> Circ | Contorno | None:
+    """Un óvalo a mano es una elipse limpia (o un círculo, si es casi redondo), no una curva libre ni una suma
+    de arcos."""
+    el = _elipse(p)
+    if el is None or el[2] > ELIPSE * tam:
+        return None
+    c, (menor, mayor), _ = el
+    if np.linalg.norm(menor) < OVALO * np.linalg.norm(mayor):
+        return None                                    # tan alargado es una ranura o una lenteja
+    a, b = np.linalg.norm(mayor), np.linalg.norm(menor)
+    if b > REDONDO * a:
+        return Circ(float(c[0]), float(c[1]), float(np.sqrt(a * b)))
+    if min(abs(mayor)) < np.sin(np.radians(8)) * np.linalg.norm(mayor):        # casi derecha: derecha
+        k = int(np.argmax(abs(mayor)))
+        mayor, menor = np.eye(2)[k] * np.linalg.norm(mayor), np.eye(2)[1 - k] * np.linalg.norm(menor)
+    t = np.arange(20) * 2 * np.pi / 20
+    q = c + np.outer(np.cos(t), mayor) + np.outer(np.sin(t), menor)
+    return Contorno((("S", *map(_t, q), _t(q[0])),))
+
+
+def _casi_rectangulo(p: np.ndarray, tr: list[Tramo]) -> list[Tramo]:
+    """Cinco rectas, dos de ellas casi seguidas, que sin ese quiebro son un rectángulo: era un lado combado."""
+    if len(tr) != 5 or any(t.tipo != "L" for t in tr):
+        return tr
+    d = [_recta(_pts(p, t))[1] for t in tr]
+    k = min(range(5), key=lambda k: _angulo(d[k - 1], d[k]))
+    if _angulo(d[k - 1], d[k]) > QUIEBRO:
+        return tr
+    giro = tr[k:] + [Tramo("L", t.i + len(p), t.j + len(p)) for t in tr[:k]]    # el quiebro, entre el último y el primero
+    giro = [Tramo("L", giro[-1].i - len(p), giro[0].j), *giro[1:-1]]
+    r = [_recta(_pts(p, t))[1] for t in giro]
+    return giro if all(abs(_angulo(r[k - 1], r[k]) - 90) < 14 for k in range(4)) else tr
+
+
+def _curva_libre(p: np.ndarray, n: int) -> Contorno:
+    q = _suavizar(p)[(np.arange(n) * N / n).astype(int)]
+    return Contorno((("S", *map(_t, q), _t(q[0])),))
 
 
 def _simplificar(p: np.ndarray, tr: list[Tramo]) -> list[Tramo]:
@@ -343,7 +413,7 @@ def leer_contorno(trazos: list[np.ndarray], limites=None, origen=(0.0, 0.0), red
     if abs(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2 < 0.03 * tam * tam:      # una raya, no un área
         return None
     p, tr = _segmentar(p, tam)
-    tr = _simplificar(p, tr)
+    tr = _casi_rectangulo(p, _simplificar(p, tr))
     c, r, e = _circulo(p)
     curvas = sum(t.tipo == "A" for t in tr)
     caja = np.ptp(p, axis=0)
@@ -351,6 +421,8 @@ def leer_contorno(trazos: list[np.ndarray], limites=None, origen=(0.0, 0.0), red
     largo_recto = sum(t.j - t.i for t in tr if t.tipo == "L") / N
     if redondo and (curvas == len(tr) or (e < 0.6 * CIRCULO * r and largo_recto < 0.35)):
         return Circ(float(c[0]), float(c[1]), r)
+    if curvas and largo_recto < 0.5 and (oval := _ovalo(p, tam)):
+        return oval
 
     # arcos seguidos sin esquina entre ellos = curva libre
     suave = [_angulo(_tangentes(_pts(p, tr[k - 1]), tr[k - 1].tipo)[1], _tangentes(_pts(p, tr[k]), tr[k].tipo)[0]) < 38
@@ -365,9 +437,7 @@ def leer_contorno(trazos: list[np.ndarray], limites=None, origen=(0.0, 0.0), red
             if not libre[k] and suave[k] and suave[s] and (libre[k - 1] or libre[s]) and tr[k].j - tr[k].i < 0.25 * N:
                 libre[k] = True
     if all(libre) and all(suave) or len(tr) > 14:
-        n = 20
-        q = _suavizar(p)[(np.arange(n) * N / n).astype(int)]
-        return Contorno((("S", *map(_t, q), _t(q[0])),))
+        return _curva_libre(p, 20)
 
     rectas = {k: _recta(_pts(p, t)) for k, t in enumerate(tr) if t.tipo == "L"}
     if len(tr) == 4 and curvas == 2 and tr[0].tipo != tr[1].tipo and tr[1].tipo != tr[2].tipo and not any(libre):
@@ -465,4 +535,9 @@ def leer_contorno(trazos: list[np.ndarray], limites=None, origen=(0.0, 0.0), red
             tramos.append(("A", _t(a), _t(q[len(q) // 2]), _t(b)))
         k += 1
     tramos = [t for t in tramos if np.linalg.norm(np.subtract(t[1], t[-1])) > 1e-3 or t[0] == "S"]
-    return Contorno(tuple(tramos)) if len(tramos) >= 2 else None
+    if len(tramos) < 2:
+        return None
+    forma = Contorno(tuple(tramos))
+    if distancias(p, remuestrear(forma.contorno(), 0.01 * tam)).max() > LEJOS * tam:
+        return _curva_libre(p, 32)                    # ordenarlo lo ha cambiado: mejor lo que se dibujó
+    return forma

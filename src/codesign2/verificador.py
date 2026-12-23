@@ -97,6 +97,30 @@ def evaluar(trazos: list[Trazo], pieza: Part | None, camara: Camara, tol: float 
     return evaluar_aristas(trazos, aristas, tol)
 
 
+ALAMBRE = 0.8          # parte de las aristas ocultas que tiene que estar dibujada para que sea un dibujo «en alambre»
+
+
+def sobre_ocultas(trazos: list[Trazo], explicado: np.ndarray, pieza: Part, camara: Camara, tol: float) -> np.ndarray:
+    """Por trazo: ¿está explicado contando también las aristas ocultas? Quien dibuja una caja «en alambre»
+    dibuja las doce, y las de detrás no son otra operación. Solo cuentan si el dibujo es de verdad en alambre
+    (casi todas las ocultas están dibujadas) o si con ellas ya no queda nada por explicar: una arista oculta
+    suelta puede coincidir en la pantalla con la de una operación nueva."""
+    if explicado.all():
+        return explicado
+    ocultas = [remuestrear(a) for a in camara.aristas_visibles(pieza, ocultas=True)]
+    if not ocultas:
+        return explicado
+    tr, oc = [remuestreado(t) for t in trazos], np.vstack(ocultas)
+    vistas = np.vstack([remuestrear(a) for a in camara.aristas_visibles(pieza)])
+    claras = oc[distancias(oc, vistas) > 1.5 * tol]      # en una placa fina, las ocultas van pegadas a las visibles
+    if len(claras) < max(5 * tol, 0.15 * len(oc)):
+        return explicado
+    todas = np.vstack([oc, vistas])
+    con = explicado | np.array([distancias(t, todas).mean() < tol for t in tr], bool)
+    dibujadas = float((distancias(claras, np.vstack(tr)) < tol).mean())
+    return con if con.all() or dibujadas > ALAMBRE else explicado
+
+
 def lectura_fiable(reclamados: set[int], explicados: set[int]) -> bool:
     """Regla de Free2CAD: si la geometría corrige más de la mitad del grupo que la lectura
     reclamaba, la lectura se descarta y esos trazos se quedan como dibujo."""
