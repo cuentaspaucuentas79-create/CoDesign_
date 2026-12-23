@@ -97,6 +97,35 @@ def evaluar(trazos: list[Trazo], pieza: Part | None, camara: Camara, tol: float 
     return evaluar_aristas(trazos, aristas, tol)
 
 
+def _con_ocultas(pieza: Part, camara: Camara, tol: float) -> tuple[np.ndarray, np.ndarray, int]:
+    """(puntos, tangentes, cuántos son de aristas visibles): primero las visibles y luego las ocultas, si se
+    distinguen. En una placa fina van pegadas a las visibles y no dicen nada: se dejan fuera."""
+    vistas = [remuestrear(a) for a in camara.aristas_visibles(pieza)]
+    ocultas = [remuestrear(a) for a in camara.aristas_visibles(pieza, ocultas=True)]
+    p = [np.vstack(x) if x else np.zeros((0, 2)) for x in (vistas, ocultas)]
+    t = [np.vstack([np.gradient(a, axis=0) for a in x]) if x else np.zeros((0, 2)) for x in (vistas, ocultas)]
+    n = len(p[0])
+    if len(p[1]) and (distancias(p[1], p[0]) > 1.5 * tol).sum() < max(5 * tol, 0.15 * len(p[1])):
+        return p[0], t[0], n
+    return np.vstack(p), np.vstack(t), n
+
+
+ALINEADO = 18.0        # grados
+
+
+def _a_lo_largo(t: Trazo, arbol: cKDTree, tan: np.ndarray, radio: float) -> bool:
+    """¿Va el trazo a lo largo de las aristas, a menos de `radio`? La distancia sola no basta: un círculo pequeño
+    dibujado encima de una arista también queda cerca de ella."""
+    if len(t) < 3:
+        return bool(arbol.query(t)[0].mean() < radio)
+    d, i = arbol.query(t, k=12)
+    k = max(1, min(4, len(t) // 4))
+    j = np.arange(len(t))
+    dt = t[np.minimum(j + k, len(t) - 1)] - t[np.maximum(j - k, 0)]
+    cos = np.abs((tan[i] * dt[:, None]).sum(2)) / np.maximum(np.linalg.norm(tan[i], axis=2) * np.linalg.norm(dt, axis=1)[:, None], 1e-9)
+    return bool(((d < radio) & (cos > np.cos(np.radians(ALINEADO)))).any(1).mean() > 0.75)
+
+
 ALAMBRE = 0.8          # parte de las aristas ocultas que tiene que estar dibujada para que sea un dibujo «en alambre»
 
 
@@ -107,18 +136,33 @@ def sobre_ocultas(trazos: list[Trazo], explicado: np.ndarray, pieza: Part, camar
     suelta puede coincidir en la pantalla con la de una operación nueva."""
     if explicado.all():
         return explicado
-    ocultas = [remuestrear(a) for a in camara.aristas_visibles(pieza, ocultas=True)]
-    if not ocultas:
+    todas, tan, n = _con_ocultas(pieza, camara, tol)
+    if len(todas) == n:
         return explicado
-    tr, oc = [remuestreado(t) for t in trazos], np.vstack(ocultas)
-    vistas = np.vstack([remuestrear(a) for a in camara.aristas_visibles(pieza)])
-    claras = oc[distancias(oc, vistas) > 1.5 * tol]      # en una placa fina, las ocultas van pegadas a las visibles
-    if len(claras) < max(5 * tol, 0.15 * len(oc)):
-        return explicado
-    todas = np.vstack([oc, vistas])
-    con = explicado | np.array([distancias(t, todas).mean() < tol for t in tr], bool)
+    tr = [remuestreado(t) for t in trazos]
+    claras = todas[n:][distancias(todas[n:], todas[:n]) > 1.5 * tol]
+    arbol = cKDTree(todas)
+    con = np.array([bool(e) or _a_lo_largo(t, arbol, tan, 1.5 * tol) for t, e in zip(tr, explicado)], bool)
     dibujadas = float((distancias(claras, np.vstack(tr)) < tol).mean())
     return con if con.all() or dibujadas > ALAMBRE else explicado
+
+
+HOLGURA = 2.2          # veces la tolerancia: hasta dónde puede quedar de su arista un trazo que la ✓ da por bueno
+
+
+def todo_dibujado(trazos: list[Trazo], pieza: Part, camara: Camara) -> bool:
+    """¿Es todo el dibujo esta pieza, dibujada sin cuidado? Se pregunta al aceptar una operación: la ✓ dice «eso
+    es lo que he dibujado», así que si cada trazo va a lo largo de una arista (visible u oculta) y se queda cerca,
+    no hay otra operación que buscar, aunque alguno se salga de la tolerancia. Si algún trazo no encaja, se sigue
+    leyendo todo: con piezas de varias operaciones, dar trazos por buenos de uno en uno pierde operaciones."""
+    if not trazos:
+        return False
+    tol = tolerancia(trazos)
+    pts, tan, n = _con_ocultas(pieza, camara, tol)
+    if len(pts) < 12:
+        return False
+    arbol, vistas = cKDTree(pts), pts[:n]
+    return all(distancias(t, vistas).mean() < tol or _a_lo_largo(t, arbol, tan, HOLGURA * tol) for t in map(remuestreado, trazos))
 
 
 def lectura_fiable(reclamados: set[int], explicados: set[int]) -> bool:

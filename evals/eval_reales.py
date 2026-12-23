@@ -33,6 +33,8 @@ def reproducir(ruta: Path) -> tuple[list[str], float]:
         s.trazo(m["id"], [p[:2] for p in m["points"]])
         while True:                                    # una pausa tras cada trazo (cota superior del trabajo)
             f = s.foto()
+            if f is None:                              # todo lo dibujado está ya en la pieza
+                break
             t0 = time.perf_counter()
             s.recibir_lectura(f, Sesion.leer(f))
             maximo = max(maximo, time.perf_counter() - t0)

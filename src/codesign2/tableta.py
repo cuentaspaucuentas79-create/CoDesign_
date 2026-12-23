@@ -19,7 +19,7 @@ from .croquis import Croquis, buscar_cara, geometria
 from .programa import Cara, Circ, Contorno, Extrusion, Programa, Rect, a_dict, desde_dict
 from .solidworks import a_solidworks
 from .trazos import preparar
-from .verificador import evaluar
+from .verificador import evaluar, todo_dibujado
 from .vista import Camara
 
 CAMARA = Camara()
@@ -178,6 +178,9 @@ class Sesion:
             return None
         c = self.candidatas[0]
         self.programa = c.programa
+        vivos = [(i, t) for i, t in self.trazos if i not in self.resueltos]
+        if vivos and todo_dibujado(preparar([t for _, t in vivos]), self.programa.compilar(), CAMARA):
+            self.resueltos.update({i: len(self.programa.operaciones) for i, _ in vivos})   # vuelven si se deshace
         self.version += 1
         self.generacion += 1
         self.candidatas = []

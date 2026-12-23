@@ -18,8 +18,8 @@ from build123d import GeomType, Part
 from scipy.spatial import cKDTree
 
 from .programa import SUELO, Cara, Circ, Extrusion, Programa, Rect
-from .verificador import Evaluacion, Trazo, evaluar, lectura_fiable, remuestreado, remuestrear, sobre_ocultas, tolerancia
-from .trazos import preparar
+from .verificador import Evaluacion, Trazo, todo_dibujado, evaluar, lectura_fiable, remuestreado, remuestrear, sobre_ocultas, tolerancia
+from .trazos import ovalo, preparar
 from .vista import Camara
 
 
@@ -165,6 +165,10 @@ def leer_cara(cv_: CaraVisible, pendientes: list[Trazo], camara: Camara, tol: fl
         circ = _ajuste_circulo(uv)
         if circ and circ[3] < max(0.6, 0.1 * circ[2]) and circ[2] > tol:
             circulos.append(circ[:3])
+        elif (o_ := ovalo(t)) is not None and (frente := camara.mira_hacia(n)) > 0.1:
+            # a mano, un círculo pequeño no sale con la elipse de su cara: vale su centro y su área
+            c3 = camara.retroproyectar(o_[0], o, n)[0] - o
+            circulos.append((float(c3 @ u), float(c3 @ v), float(np.sqrt(o_[1] * o_[2] / frente))))
     return Lectura(lu, lv, circulos, alturas, desp)
 
 
@@ -365,4 +369,6 @@ def leer_pieza(trazos: list[Trazo], camara: Camara = Camara(), max_operaciones: 
         if not cands:
             break
         prog = cands[0].programa
+        if todo_dibujado(trazos, prog.compilar(), camara):
+            break
     return prog

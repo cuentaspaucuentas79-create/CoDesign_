@@ -113,10 +113,26 @@ relee lo que ya está dibujado. `scripts/probar_literal.py` en SolidWorks real: 
 - COM: `CreateTransform` con una lista de Python da la identidad sin avisar; hay que pasar VARIANT(VT_ARRAY | VT_R8).
 - Falta probarlo con la Samsung: solo se ha usado con ratón en el navegador del PC.
 **Sin empeorar (23/12):** 90 tests; contornos 492/528; sintético, trazos (12 piezas) y reales iguales que antes; caras 2D 12/12.
+**Interpretación con los dibujos reales de hoy (23/12):** `evals/eval_dibujos.py` (casos en `casos_dibujos.json`; las sesiones siguen fuera
+de git): trazos de Pau de intención clara, deducida de lo dibujado y de sus ✓/✗ y repeticiones, no confirmada de palabra; 6 casos dudosos
+no puntúan. Antes → ahora: en una cara 5/12 → 12/12, isométrica 7/17 → 14/17 (fallan `caja_3`, `caja_alambre`, `cilindro_3`: muy torcidos).
+Es poca muestra (una persona, un día) y los ajustes se han hecho mirando estos mismos dibujos: falta medir con dibujos nuevos.
+- Formas pequeñas «de 2, 3 o 9 tramos»: eran sobre todo óvalos rápidos (20–35 puntos) con la punta pasada; la cola no se recortaba.
+  Ahora se recorta sobre el trazo remuestreado y un óvalo es un círculo (ejes ≥ 0,8) o una «Elipse» (curva cerrada, como la curva libre).
+  La elipse no se ha probado todavía en SolidWorks real. Un lado combado ya no parte un rectángulo en pentágono, y si ordenar la forma la
+  separa más de un 7 % del trazo, se deja como curva libre.
+- Isométrica: óvalos a mano como círculos de una cara (cilindros, taladros) y recta + óvalo sin levantar el lápiz, por separado.
+- Aristas ocultas (`sobre_ocultas`): cuentan como explicadas si el dibujo es en alambre (> 80 % de las ocultas dibujadas) o si con ellas ya
+  no queda nada. Al aceptar (`todo_dibujado`), si cada trazo va a lo largo de una arista, aunque algo lejos, no se busca otra operación;
+  esos trazos quedan «resueltos» (la tableta ya no los pinta) y vuelven al deshacer.
+- Descartado: dar por explicada cualquier arista oculta suelta (246 → 237 de 288 sintéticos) y dar trazos por buenos de uno en uno (234).
+- Sin empeorar: 97 tests; contornos 492 → 493 de 528 (con cuatro semillas, 1950 → 1962 de 2112); sintético y trazos iguales; lectura isométrica media
+  0,099 → 0,086 s, la más lenta 0,35 → 0,36 s; contorno 2D, la más lenta de 17 a unos 35 ms.
+- `eval_reales.py` (acepta en cuanto puede, a medio dibujar): 0/4 → 1/4. Con el dibujo entero, las cuatro cajas salen bien (antes 3).
+- Sigue sin leerse: prismas de base poligonal, conos, tubos curvos, y saliente frente a cajera cuando solo se dibuja el círculo.
 **Recuperar una hoja:** `scripts/importar_sesion.py sesiones/<sesión>.jsonl --datos datos` rehace la última hoja grabada.
 **Siguiente (pedido por Pau):** tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
-medida, posición o croquis, modificando esa misma operación en SolidWorks (sin empezar). Aparte, en su propio hilo: seguir
-mejorando la interpretación de los dibujos. Después: leer las aristas ocultas; acelerar SolidWorks.
+medida, posición o croquis, modificando esa misma operación en SolidWorks (sin empezar). Después: acelerar SolidWorks.
 **Para trabajar sin molestar a Pau:** el servidor lee `tableta/web` del disco en cada recarga, así que se desarrolla en un
 clon aparte (otro puerto, `--sin-solidworks --sin-grabar --datos <otra carpeta>`). La tableta se recarga sola si cambia la web.
 **No hace todavía:** caras no planas, revolución, patrones,

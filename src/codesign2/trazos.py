@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .contornos import _elipse, _muestrear, cerrar
 from .verificador import Trazo, remuestrear
 
 
@@ -56,6 +57,56 @@ def es_elipse(t: Trazo, tol: float) -> bool:
     return abs(ang[-1] - ang[0]) > 1.5 * np.pi
 
 
+OVALO_ERROR, OVALO_MIN = 0.035, 0.25     # desviación a su elipse (relativa al tamaño) y proporción mínima de los ejes
+_ovalos: dict[int, tuple] = {}
+
+
+def ovalo(t: Trazo) -> tuple[np.ndarray, float, float, np.ndarray] | None:
+    """Si el trazo es un óvalo cerrado a mano (con la punta pasada o no): (centro, semieje mayor, menor, trazo sin
+    colas). Más tolerante que `es_elipse`: un círculo pequeño y rápido no llega a ser la elipse exacta de la cara."""
+    guardado = _ovalos.get(id(t))
+    if guardado is not None and guardado[0] is t:
+        return guardado[1]
+    r = _leer_ovalo(t)
+    if len(_ovalos) > 4096:
+        _ovalos.clear()
+    _ovalos[id(t)] = (t, r)
+    return r
+
+
+def _leer_ovalo(t: Trazo):
+    tam = float(np.ptp(t, axis=0).max())
+    if len(t) < 8 or tam < 3:
+        return None
+    p = cerrar([t])
+    if p is None or len(p) < 8:
+        return None
+    el = _elipse(_muestrear(p, 96))
+    if el is None:
+        return None
+    c, ejes, e = el
+    menor, mayor = np.linalg.norm(ejes, axis=1)
+    if e > OVALO_ERROR * 2 * mayor or menor < OVALO_MIN * mayor:
+        return None
+    return c, float(mayor), float(menor), p
+
+
+def _soltar_ovalo(t: Trazo) -> list[Trazo] | None:
+    """Una recta y un óvalo sin levantar el lápiz (el lado y la base de un cilindro): los dos por separado."""
+    p = remuestrear(t, 0.5)
+    n = len(p)
+    if n < 24:
+        return None
+    for q in (p, p[::-1]):
+        d = np.linalg.norm(q[None, -1] - q[: n - 12], axis=1)
+        for k in np.argsort(d)[:1]:                     # donde el final vuelve a pasar por el propio trazo
+            lazo, recta = q[k:], q[: k + 1]
+            if d[k] > 0.25 * float(np.ptp(lazo, axis=0).max()) or len(recta) < 8 or ovalo(lazo) is None:
+                continue
+            return [recta, ovalo(lazo)[3]]
+    return None
+
+
 def partir(t: Trazo, tol: float, angulo: float = 25.0, minimo: float | None = None) -> list[Trazo]:
     """Parte un trazo en sus tramos rectos por las esquinas (giro > `angulo` grados). Las elipses y
     los trazos sin esquinas se devuelven enteros. Los tramos de menos de `minimo` mm (ganchos en
@@ -63,6 +114,10 @@ def partir(t: Trazo, tol: float, angulo: float = 25.0, minimo: float | None = No
     minimo = tol if minimo is None else minimo
     if es_elipse(t, tol):
         return [t]
+    if (o := ovalo(t)) is not None:
+        return [o[3]]
+    if (suelto := _soltar_ovalo(t)) is not None:
+        return [*partir(suelto[0], tol, angulo, minimo), suelto[1]]
     p = remuestrear(t, 0.5)
     if len(p) < 3:
         return [t]

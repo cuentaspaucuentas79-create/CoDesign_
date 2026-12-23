@@ -95,6 +95,8 @@ def test_lo_que_se_quita_en_2d_no_vuelve_como_propuesta():
     f = s.foto()
     assert f is None or not [c for c in Sesion.leer(f) if c.fiable]
     s.deshacer_operacion()
+    assert len(s.programa.operaciones) == 1 and all(n == 1 for n in s.resueltos.values())     # solo lo que explica la caja
+    s.deshacer_operacion()
     assert not s.resueltos
 
 
