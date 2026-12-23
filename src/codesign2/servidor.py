@@ -76,10 +76,11 @@ class PuenteSW:
             self.app = sw.conectar()
         if self.doc is None:
             self.doc = sw.nueva_pieza(self.app)
-        paso = plan(programa)[-1]
+        paso = plan(programa, y_arriba=True)[-1]       # Y arriba: se ve en SolidWorks como en la tableta
         sw.aplicar_paso(self.doc, paso)
         self.n_ops += 1
         self.doc.ForceRebuild3(False)
+        sw.ver_isometrica(self.doc)
         v_sw, v = sw.volumen_mm3(self.doc), programa.compilar().volume
         igual = abs(v_sw - v) <= 1e-3 * max(v, 1.0)
         return f"{paso.nombre} en SolidWorks · {v_sw:,.0f} mm³ ({'coincide' if igual else f'núcleo {v:,.0f}'})".replace(",", ".")
@@ -100,6 +101,7 @@ class PuenteSW:
             return f"SolidWorks listo: {self.doc.GetTitle()}"
         self.doc, self.n_ops = sw.nueva_pieza(self.app), 0   # la anterior queda abierta en SolidWorks
         sw._plano_base(self.doc, 0)
+        sw.ver_isometrica(self.doc)
         return f"SolidWorks listo: {self.doc.GetTitle()}"
 
     async def anadir(self, programa): return await self._en_hilo(self._anadir, programa)
@@ -185,7 +187,7 @@ class Servidor:
             await self.enviar({"t": "propuesta", "id": None})
             await self.enviar({"t": "estado", "texto": f"✓ {op.describir()}"})
             if self.sw:
-                self._sw(self.sw.anadir, s.programa)
+                asyncio.ensure_future(self._anadir_en_sw(s.programa))
             self._programar_lectura(0)                # puede quedar otra operación por leer
         elif t == "no":
             s.rechazar()
@@ -209,6 +211,23 @@ class Servidor:
                 self._sw(self.sw.nueva)
             await self.enviar(s.mensaje_pieza())
             await self.enviar({"t": "propuesta", "id": None})
+
+    async def _anadir_en_sw(self, programa: Programa) -> None:
+        """Si SolidWorks no puede hacer la operación, se quita también del programa: las dos piezas deben ser
+        la misma (prueba real 23/12: un saliente fallido dejó SolidWorks y el programa distintos)."""
+        try:
+            await self.enviar({"t": "sw", "ok": True, "texto": await self.sw.anadir(programa)})
+        except Exception:  # noqa: BLE001
+            log.exception("SolidWorks")
+            s, op = self.sesion, programa.operaciones[-1]
+            texto = f"SolidWorks no pudo hacer «{op.describir()}»"
+            if s.programa.operaciones and s.programa.operaciones[-1] == op:
+                s.deshacer_operacion()
+                texto += ": la he quitado también aquí. Prueba a dibujarla de otra forma."
+                await self.enviar(s.mensaje_pieza())
+                self._programar_lectura()
+            await self.enviar({"t": "sw", "ok": False, "texto": texto})
+            await self.enviar({"t": "estado", "texto": texto})
 
     def _sw(self, f, *a) -> None:
         """Encarga el trabajo a SolidWorks sin esperar: se siguen recibiendo trazos. El hilo de SolidWorks

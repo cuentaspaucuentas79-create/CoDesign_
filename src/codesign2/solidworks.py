@@ -29,6 +29,24 @@ PLANOS = {  # eje de la normal → (índice del plano base, normal del plano, ej
     0: (2, np.array([1, 0, 0.0]), np.array([0, 0, -1.0]), np.array([0, 1, 0.0])),
 }
 
+# Con «Y arriba» (la tableta): la pieza se gira para que en SolidWorks se vea como en la tableta. El núcleo
+# tiene Z arriba y la cámara de la tableta mira desde (1, -1, 1); SolidWorks tiene Y arriba y su isométrica
+# mira desde (1, 1, 1). Giro núcleo → SolidWorks: (x, y, z) ↦ (x, z, −y). Aquí, cada plano base de
+# SolidWorks con su normal y sus ejes de croquis escritos en coordenadas del NÚCLEO:
+#   Alzado (Z_sw = −y), Planta (Y_sw = z), Vista lateral (X_sw = x).
+# Prueba real de Pau (23/12): sin el giro, la cara larga dibujada en un eje salía en otro.
+PLANOS_Y_ARRIBA = {
+    1: (0, np.array([0, -1, 0.0]), np.array([1, 0, 0.0]), np.array([0, 0, 1.0])),
+    2: (1, np.array([0, 0, 1.0]), np.array([1, 0, 0.0]), np.array([0, 1, 0.0])),
+    0: (2, np.array([1, 0, 0.0]), np.array([0, 1, 0.0]), np.array([0, 0, 1.0])),
+}
+
+
+def a_solidworks(p, y_arriba: bool):
+    """Punto o vector del núcleo en coordenadas de SolidWorks."""
+    x, y, z = np.asarray(p, float)
+    return np.array([x, z, -y]) if y_arriba else np.array([x, y, z])
+
 
 @dataclass
 class PasoSW:
@@ -41,21 +59,22 @@ class PasoSW:
     profundidad: float       # mm
 
 
-def _plano_de(op: Extrusion) -> tuple[int, np.ndarray, np.ndarray, np.ndarray, int]:
+def _plano_de(op: Extrusion, planos=PLANOS) -> tuple[int, np.ndarray, np.ndarray, np.ndarray, int]:
     n = np.asarray(op.cara.normal, float)
     eje = int(np.argmax(np.abs(n)))
     if abs(abs(n[eje]) - 1) > 1e-6:
         raise NotImplementedError(f"cara inclinada (normal {op.cara.normal}): todavía no se traduce")
-    idx, nb, ex, ey = PLANOS[eje]
+    idx, nb, ex, ey = planos[eje]
     signo = int(np.sign(n @ nb))
     return idx, nb, ex, ey, signo
 
 
-def plan(programa: Programa) -> list[PasoSW]:
+def plan(programa: Programa, y_arriba: bool = False) -> list[PasoSW]:
+    """Pasos de SolidWorks. y_arriba=True gira la pieza para que se vea en SolidWorks como en la tableta."""
     pasos = []
     cuenta = {"Saliente": 0, "Cajera": 0, "Taladro": 0}
     for op in programa.operaciones:
-        idx, nb, ex, ey, signo = _plano_de(op)
+        idx, nb, ex, ey, signo = _plano_de(op, PLANOS_Y_ARRIBA if y_arriba else PLANOS)
         desplazamiento = float(np.asarray(op.cara.punto) @ nb)
         p = op.perfil
         if isinstance(p, Rect):

@@ -172,6 +172,10 @@ def aplicar_paso(doc, paso: PasoSW) -> None:
         feat = _t(feat, "IFeature")
     doc.ClearSelection2(True)
     if feat is None:
+        ultimo = _t(doc.FeatureByPositionReverse(0), "IFeature")    # no dejar el croquis suelto en el árbol
+        if ultimo is not None and ultimo.GetTypeName2() == "ProfileFeature" and ultimo.Select2(False, 0):
+            _t(doc.Extension, "IModelDocExtension").DeleteSelection2(0)
+            doc.ClearSelection2(True)
         raise RuntimeError(f"{paso.nombre}: SolidWorks no creó la operación (¿hay material donde cortar?)")
     try:
         feat.Name = paso.nombre
@@ -189,6 +193,15 @@ def quitar_ultima(doc) -> None:
         raise RuntimeError("SolidWorks no borró la última operación")
     doc.ClearSelection2(True)
     doc.ForceRebuild3(False)
+
+
+SW_ISOMETRIC_VIEW = 7
+
+
+def ver_isometrica(doc) -> None:
+    """La misma vista que la tableta (con plan(..., y_arriba=True)) y todo a la vista."""
+    doc.ShowNamedView2("", SW_ISOMETRIC_VIEW)
+    doc.ViewZoomtofit2()
 
 
 def volumen_mm3(doc) -> float:

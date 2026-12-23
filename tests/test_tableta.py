@@ -62,5 +62,31 @@ class TestSesion(unittest.TestCase):
         self.assertFalse(parecidas(a, Extrusion(SUELO, Rect(0, 0, 60, 40), 20, "resta")))
 
 
+
+class TestServidorSolidWorksFalla(unittest.TestCase):
+    def test_si_solidworks_falla_se_quita_del_programa(self):
+        import asyncio
+        from codesign2.servidor import Servidor
+
+        class SWQueFalla:
+            async def anadir(self, programa):
+                raise RuntimeError("no creó la operación")
+
+        async def prueba():
+            srv = Servidor("t", solidworks=False, grabar=False)
+            srv.sw = SWQueFalla()
+            for i, t in enumerate(trazos_de_caja()):
+                srv.sesion.trazo(f"t{i}", t)
+            f = srv.sesion.foto()
+            srv.sesion.recibir_lectura(f, Sesion.leer(f))
+            await srv.recibir({"t": "si"})
+            await asyncio.sleep(0.1)
+            if srv.temporizador:
+                srv.temporizador.cancel()
+            return srv.sesion.programa.operaciones
+
+        self.assertEqual(asyncio.run(prueba()), ())
+
+
 if __name__ == "__main__":
     unittest.main()
