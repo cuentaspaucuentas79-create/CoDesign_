@@ -61,12 +61,17 @@ Lento: SolidWorks tarda 6–9 s por operación (≈ 0,15 s por llamada COM con e
 **Eval de dibujos reales (`evals/eval_reales.py`, casos en `casos_reales.json`, sesiones en sesiones/antiguas):**
 0/4 piezas bien, primera operación bien 4/4. Las 4 son cajas dibujadas en alambre: las aristas ocultas se leen
 como cajeras o salientes de más. Lectura más lenta 0,95 s.
-**Pendiente (20/12, noche):** el iPad no conectó con el servidor por la Wi-Fi. El servidor escucha en 0.0.0.0:8765 y
-no hay reglas que lo bloqueen, pero la regla de Python va por programa (Python de la Store). Mañana: abrir el puerto
-8765 como administrador (`New-NetFirewallRule -DisplayName "codesign tableta 8765" -Direction Inbound -Protocol TCP
--LocalPort 8765 -Action Allow -Profile Any`) o, si es aislamiento del router, usar la zona con cobertura del PC
-(URL `http://192.168.137.1:8765/?k=…`).
-**Siguiente:** prueba real de Pau en el iPad; leer las aristas ocultas (que no pidan otra operación); acelerar
+**Prueba real con la Samsung (23/12):** conecta por la Wi-Fi (regla de firewall «codesign tableta 8765» creada;
+URL `http://<IP del PC>:8765/?k=<token>`). Arreglado tras la prueba: mover y acercar con dos dedos (solo la vista);
+al reconectar, la hoja se toma del servidor (antes volvían trazos de un servidor anterior); SolidWorks con Y arriba
+(`plan(..., y_arriba=True)`: giro (x, y, z) ↦ (x, z, −y), probado en las seis caras) y vista isométrica, para que se
+vea como se dibujó (antes la cara larga salía en otro eje); si SolidWorks rechaza una operación, se quita del
+programa y se avisa (antes las dos piezas dejaban de coincidir). El ensamblaje (paso 4) sigue con Z arriba.
+Sesiones de la prueba en sesiones/sesion_20261223_*.jsonl (casos de fallo para la lectura).
+Pide Pau (23/12): girar la figura en la tableta; dibujar en caras ocultas; modo 2D al tocar una cara del sólido.
+Propuesta: girar solo para mirar y elegir cara; tocar una cara pone la vista de frente y lo dibujado se lee como
+perfil 2D en ese plano (sin ambigüedad), con la profundidad aparte; la isométrica fija sigue para el boceto 3D.
+**Siguiente:** girar + tocar cara + modo 2D (un bloque); leer las aristas ocultas (que no pidan otra operación); acelerar
 SolidWorks (menos llamadas COM); recortar los pasos lentos de la lectura.
 **No hace todavía:** caras no planas, revolución, patrones,
 redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
