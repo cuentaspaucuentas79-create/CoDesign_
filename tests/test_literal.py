@@ -31,7 +31,7 @@ def test_el_mismo_cuadrado_torcido_en_formal_y_en_literal():
     s.abrir_croquis(0, s.version)
     s.trazo_croquis("a", s.croquis.a_pantalla(t))
     assert s.salir_de_cara() and isinstance(s.croquis.perfil, Rect)
-    assert abs(s.croquis.perfil.a - 40) <= 2 and abs(s.croquis.perfil.b - 40) <= 2
+    assert s.croquis.perfil.a == s.croquis.perfil.b == pytest.approx(40, abs=1)          # cuadrado exacto
     formal = s.mensaje_perfil()["id"]
     s.poner_literal(True)                              # con el dibujo ya hecho y sin volver a la cara
     c = s.croquis.perfil
@@ -43,6 +43,17 @@ def test_el_mismo_cuadrado_torcido_en_formal_y_en_literal():
     area = abs(x[:-1] @ y[1:] - y[:-1] @ x[1:]) / 2
     s.confirmar_perfil("suma", 10)
     assert s.programa.compilar().volume - antes == pytest.approx(area * 10, rel=0.01)
+
+
+def test_casi_cuadrado_respeta_el_borde_de_la_cara():
+    from codesign2.croquis import ajustar
+    from codesign2.programa import SUELO
+    lim = (-60, 60, -40, 40)
+    r = ajustar(Rect(-39.5, 0, 40, 38.6), SUELO, lim)                    # a 0,5 mm del borde izquierdo
+    assert r.a == r.b and r.cu - r.a / 2 == -60
+    r = ajustar(Rect(0, 0, 78, 79.5), SUELO, lim)                        # de borde a borde en v
+    assert (r.a, r.b, r.cv) == (80, 80, 0)
+    assert ajustar(Rect(0, 0, 40, 35), SUELO, lim).b == 35               # un rectángulo de verdad no se toca
 
 
 def test_esquinas_que_se_pasan_se_recortan_en_el_cruce():

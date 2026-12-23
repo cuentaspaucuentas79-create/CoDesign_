@@ -20,6 +20,7 @@ from .vista import Camara
 
 REDONDEO_MM = 0.5      # las medidas del croquis se redondean a esto
 IMAN_MM = 1.5          # un lado a menos de esto del borde de la cara va al borde (no deja láminas)
+CUADRADO = 0.92        # lados más parecidos que esto: la mano quería un cuadrado
 ERROR_MAX = 0.07       # desviación media máxima del trazo al perfil, relativa a su tamaño
 CUBIERTO_MIN = 0.8     # parte del contorno que tiene que estar dibujada (o ser borde de la cara)
 
@@ -154,7 +155,24 @@ def ajustar(perfil: Perfil, cara: Cara, limites) -> Perfil:
     v0, v1 = (lado(perfil.cv + s * perfil.b / 2, ov, lv0, lv1) for s in (-1, 1))
     if u1 - u0 < REDONDEO_MM or v1 - v0 < REDONDEO_MM:      # más pequeño que el imán: tal como se dibujó
         return perfil
+    if CUADRADO < (u1 - u0) / (v1 - v0) < 1 / CUADRADO and u1 - u0 != v1 - v0:
+        (u0, u1), (v0, v1) = _cuadrar((u0, u1), (v0, v1), limites, (ou, ov), red)
     return Rect((u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0)
+
+
+def _cuadrar(u, v, limites, origen, red):
+    """Un rectángulo casi cuadrado, cuadrado: el lado es la media, y lo que ya va al borde de la cara no se mueve."""
+    ejes = [(u, limites[:2], origen[0]), (v, limites[2:], origen[1])]
+    pegados = [[x in lim for x in par] for par, lim, _ in ejes]
+    if all(map(all, pegados)):
+        return u, v                                  # ocupa la cara entera: manda la cara
+    fijo = next((par[1] - par[0] for (par, _, _), p in zip(ejes, pegados) if all(p)), None)
+    lado = fijo if fijo is not None else red((u[1] - u[0] + v[1] - v[0]) / 2, 0.0)
+    salida = []
+    for (par, _, o_), p in zip(ejes, pegados):
+        ini = par[0] if p[0] else (par[1] - lado if p[1] else red((par[0] + par[1] - lado) / 2, o_))
+        salida.append((ini, ini + lado))
+    return salida
 
 
 def _dentro(q, pol: np.ndarray) -> bool:
