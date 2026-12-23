@@ -81,6 +81,26 @@ def nueva_pieza(app):
     return doc
 
 
+NOMBRE_EJES = "CoDesign 0,0,0"
+
+
+def poner_ejes(doc) -> None:
+    """Sistema de coordenadas visible en el origen de la pieza, el mismo que dibuja la tableta. Sin nada
+    seleccionado SolidWorks lo pone en (0, 0, 0) con sus propios X, Y, Z (probado en 2020 SP5)."""
+    doc.ClearSelection2(True)
+    ejes = _t(_t(doc.FeatureManager, "IFeatureManager").InsertCoordinateSystem(False, False, False), "IFeature")
+    if ejes is not None:
+        ejes.Name = NOMBRE_EJES
+    doc.ClearSelection2(True)
+
+
+def vertices_mm(doc) -> list[tuple[float, float, float]]:
+    """Vértices del sólido en las coordenadas de SolidWorks (para comprobar)."""
+    cuerpos = _t(doc, "IPartDoc").GetBodies2(0, True) or ()
+    return [tuple(1000 * x for x in _t(v, "IVertex").GetPoint())
+            for c in cuerpos for v in (_t(c, "IBody2").GetVertices() or ())]
+
+
 _PLANOS: dict[int, list] = {}   # id del documento → sus tres planos base (buscarlos cuesta ~1 s por COM)
 
 

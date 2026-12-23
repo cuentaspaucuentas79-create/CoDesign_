@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .programa import Programa
-from .tableta import ESCALA_ISO, REJILLA_MM, Sesion
+from .tableta import ESCALA_ISO, REJILLA_MM, Sesion, describir
 
 log = logging.getLogger(__name__)
 RAIZ = Path(__file__).resolve().parents[2]
@@ -76,6 +76,7 @@ class PuenteSW:
             self.app = sw.conectar()
         if self.doc is None:
             self.doc = sw.nueva_pieza(self.app)
+            sw.poner_ejes(self.doc)
         paso = plan(programa, y_arriba=True)[-1]       # Y arriba: se ve en SolidWorks como en la tableta
         sw.aplicar_paso(self.doc, paso)
         self.n_ops += 1
@@ -87,7 +88,7 @@ class PuenteSW:
 
     def _quitar(self) -> str:
         from . import solidworks_com as sw
-        if self.doc is None:
+        if self.doc is None or self.n_ops <= 0:
             return "Nada que quitar en SolidWorks"
         sw.quitar_ultima(self.doc)
         self.n_ops -= 1
@@ -101,6 +102,7 @@ class PuenteSW:
             return f"SolidWorks listo: {self.doc.GetTitle()}"
         self.doc, self.n_ops = sw.nueva_pieza(self.app), 0   # la anterior queda abierta en SolidWorks
         sw._plano_base(self.doc, 0)
+        sw.poner_ejes(self.doc)
         sw.ver_isometrica(self.doc)
         return f"SolidWorks listo: {self.doc.GetTitle()}"
 
@@ -185,7 +187,7 @@ class Servidor:
                 return
             await self.enviar(s.mensaje_pieza())
             await self.enviar({"t": "propuesta", "id": None})
-            await self.enviar({"t": "estado", "texto": f"✓ {op.describir()}"})
+            await self.enviar({"t": "estado", "texto": f"✓ {describir(op)}"})
             if self.sw:
                 asyncio.ensure_future(self._anadir_en_sw(s.programa))
             self._programar_lectura(0)                # puede quedar otra operación por leer
@@ -220,7 +222,7 @@ class Servidor:
         except Exception:  # noqa: BLE001
             log.exception("SolidWorks")
             s, op = self.sesion, programa.operaciones[-1]
-            texto = f"SolidWorks no pudo hacer «{op.describir()}»"
+            texto = f"SolidWorks no pudo hacer «{describir(op)}»"
             if s.programa.operaciones and s.programa.operaciones[-1] == op:
                 s.deshacer_operacion()
                 texto += ": la he quitado también aquí. Prueba a dibujarla de otra forma."

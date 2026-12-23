@@ -25,7 +25,9 @@ const lienzo = $("#lienzo"), ctx = lienzo.getContext("2d");
 let W = 0, H = 0, dpr = 1;
 // Vista: esquina inferior izquierda (mm) y zoom. Mover o acercar con dos dedos cambia solo la vista: los trazos
 // se guardan y se envían en mm de la hoja, así que la lectura (isométrica fija) no se entera.
-const vista = { x: 0, y: 0, z: 1 };
+// Al empezar, el 0,0,0 (el mismo que en SolidWorks) queda centrado y algo por debajo de la mitad de la pantalla.
+const vista = { x: -HOJA_ANCHO_MM / 2, y: 0, z: 1 };
+let vistaPuesta = false;
 const ZMIN = 0.3, ZMAX = 8;
 const mmPorPx = () => HOJA_ANCHO_MM / W / vista.z;
 const aMm = (x, y) => [vista.x + x * mmPorPx(), vista.y + (H - y) * mmPorPx()];
@@ -49,6 +51,7 @@ function redimensionar() {
   W = window.innerWidth; H = window.innerHeight; dpr = window.devicePixelRatio || 1;
   lienzo.width = Math.round(W * dpr); lienzo.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!vistaPuesta && W) { vista.y = -0.38 * H * mmPorPx(); vistaPuesta = true; }
   pintar();
 }
 window.addEventListener("resize", redimensionar);
@@ -65,6 +68,38 @@ function rejillaIso() {          // tres familias de rectas (30°, 150° y verti
     for (let b = Math.ceil(b0 / mm) * mm; b < b1; b += mm) recta([x0, b + s * t * x0], [x1, b + s * t * x1]);
   }
   ctx.stroke();
+}
+
+// --- ejes: los de SolidWorks (Y arriba) y su mismo 0,0,0 ------------------------------------------
+// El núcleo tiene Z arriba: X_sw = x, Y_sw = z, Z_sw = −y (`a_solidworks` en solidworks.py).
+const EJES_SW = [["X", [1, 0, 0], "#d22"], ["Y", [0, 0, 1], "#1a8f2e"], ["Z", [0, -1, 0], "#2456d6"]];
+const EJE_MM = 40;
+const punto3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unidad = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+function hacerCamara(dir, arriba) {            // la misma cuenta que vista.py (_ejes)
+  const z = unidad(dir), x = unidad(cruz(arriba, z));
+  return { x, y: cruz(z, x), z };
+}
+const CAM_ISO = hacerCamara([1, -1, 1], [0, 0, 1]);
+let camara = CAM_ISO;
+const proyectar = (p) => [punto3(p, camara.x), punto3(p, camara.y)];
+
+function pintarEjes() {
+  const o = aPx(proyectar([0, 0, 0]));
+  ctx.lineWidth = 2; ctx.font = "600 15px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const [letra, v, color] of EJES_SW) {
+    const q = aPx(proyectar(v.map((c) => c * EJE_MM))), dx = q[0] - o[0], dy = q[1] - o[1], l = Math.hypot(dx, dy);
+    if (l < 6) continue;                                   // el eje viene hacia los ojos: no se ve
+    const ux = dx / l, uy = dy / l;
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(...o); ctx.lineTo(...q); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(q[0] + 9 * ux, q[1] + 9 * uy);
+    ctx.lineTo(q[0] - 4 * uy, q[1] + 4 * ux); ctx.lineTo(q[0] + 4 * uy, q[1] - 4 * ux); ctx.fill();
+    ctx.fillText(letra, q[0] + 20 * ux, q[1] + 20 * uy);
+  }
+  ctx.fillStyle = "#1d1d1f"; ctx.beginPath(); ctx.arc(o[0], o[1], 4, 0, 7); ctx.fill();
+  ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.fillText("0,0,0", o[0] + 8, o[1] + 14);
 }
 
 function polilinea(pts, enMm = true) {
@@ -87,6 +122,7 @@ function pintar() {
     for (const l of estado.fantasma) polilinea(l);
     ctx.setLineDash([]);
   }
+  pintarEjes();
   if (estado.actual) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 1.6; polilinea(estado.actual.mmVivo, true); }
 }
 

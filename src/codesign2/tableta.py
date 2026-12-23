@@ -9,19 +9,64 @@ siguiente lectura; una lectura descartada no vuelve a proponerse.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import count
 
 import numpy as np
 
 from .busqueda import Candidata, siguiente_operacion
-from .programa import Extrusion, Programa
+from .programa import Circ, Extrusion, Programa, Rect
+from .solidworks import a_solidworks
 from .trazos import preparar
 from .vista import Camara
 
 CAMARA = Camara()
 REJILLA_MM = 10.0                    # lado de un cuadro de la rejilla isométrica, en mm de la pieza
 ESCALA_ISO = float(np.sqrt(2 / 3))   # mm de pantalla por mm de pieza en la proyección isométrica
+
+
+AL_CERO_MM = 2.0                     # un lado de la base dibujado a menos de esto de un eje, va al eje
+
+# Lo que ve el dibujante (textos y ejes dibujados) va SIEMPRE en coordenadas de SolidWorks: Y arriba y el mismo
+# 0,0,0. Por dentro el núcleo sigue con Z arriba; la conversión es `a_solidworks(p, True)`.
+CARAS_SW = {(1, 0, 0): "derecha (+X)", (-1, 0, 0): "izquierda (−X)", (0, 1, 0): "de arriba (+Y)",
+            (0, -1, 0): "de abajo (−Y)", (0, 0, 1): "de delante (+Z)", (0, 0, -1): "de atrás (−Z)"}
+
+
+def _num(x: float) -> str:
+    return f"{round(x, 1) + 0.0:g}".replace(".", ",").replace("-", "−")
+
+
+def nombre_cara(normal) -> str:
+    n = a_solidworks(normal, True)
+    return CARAS_SW.get(tuple(int(round(v)) for v in n) if np.abs(n).max() > 0.999 else (), "inclinada")
+
+
+def describir(op: Extrusion) -> str:
+    """La operación con las coordenadas que se ven en SolidWorks."""
+    p = op.perfil
+    c = a_solidworks(op.cara.a_3d([(p.cu, p.cv)])[0], True)
+    centro = " ".join(f"{e} {_num(v)}" + (";" if e != "Z" else "") for e, v in zip("XYZ", c))
+    if isinstance(p, Rect):
+        # lados con el eje de SolidWorks al que van
+        _, u, v, _ = op.cara.marco()
+        eje = lambda w: "XYZ"[int(np.argmax(np.abs(a_solidworks(w, True))))]
+        forma = f"{_num(p.a)} mm en {eje(u)} × {_num(p.b)} mm en {eje(v)}"
+    else:
+        forma = f"Ø{_num(2 * p.r)} mm"
+    verbo = "Saliente" if op.modo == "suma" else ("Taladro" if isinstance(p, Circ) else "Cajera")
+    largo = "alto" if op.modo == "suma" else "fondo"
+    return f"{verbo} {forma}, {_num(op.distancia)} mm de {largo}, cara {nombre_cara(op.cara.normal)}, centro {centro}"
+
+
+def al_cero(op: Extrusion, tol: float = AL_CERO_MM) -> Extrusion:
+    """Los lados de la base dibujados casi sobre un eje van exactos al eje: así la pieza se apoya en el 0,0,0."""
+    p = op.perfil
+    if not isinstance(p, Rect):
+        return op
+    lados = [0.0 if abs(x) <= tol else x for x in (p.cu - p.a / 2, p.cu + p.a / 2, p.cv - p.b / 2, p.cv + p.b / 2)]
+    u0, u1, v0, v1 = lados
+    return replace(op, perfil=Rect((u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0))
 
 
 PARECIDA_MM = 2.0                    # una lectura descartada tampoco vuelve con medidas casi iguales
@@ -96,6 +141,10 @@ class Sesion:
     def leer(f: Foto, k: int = 5) -> list[Candidata]:
         """Las lecturas de la siguiente operación, sin las descartadas; las fiables primero."""
         cands = siguiente_operacion(f.programa, preparar(f.trazos), CAMARA, k=k)
+        if not f.programa.operaciones:
+            for c in cands:
+                c.operacion = al_cero(c.operacion)
+                c.programa = Programa((c.operacion,))
         return [c for c in cands if c.explica_nuevos and not any(parecidas(c.operacion, r) for r in f.rechazadas)]
 
     def recibir_lectura(self, f: Foto, cands: list[Candidata]) -> bool:
@@ -131,13 +180,13 @@ class Sesion:
     # ------------------------------------------------------------------ mensajes a la tableta
     def mensaje_pieza(self) -> dict:
         return {"t": "pieza", "lineas": _lineas(self.programa.compilar()),
-                "operaciones": self.programa.describir(), "n_trazos": len(self.trazos)}
+                "operaciones": [f"{i}. {describir(op)}" for i, op in enumerate(self.programa.operaciones, 1)], "n_trazos": len(self.trazos)}
 
     def mensaje_propuesta(self) -> dict:
         if not self.candidatas:
             return {"t": "propuesta", "id": None}
         c = self.candidatas[0]
         return {"t": "propuesta", "id": f"p{self.generacion}_{len(self.rechazadas)}",
-                "texto": c.operacion.describir(), "dudosa": not c.fiable,
+                "texto": describir(c.operacion), "dudosa": not c.fiable,
                 "alternativas": len(self.candidatas) - 1,
                 "fantasma": _lineas(c.programa.compilar())}
