@@ -86,9 +86,18 @@ no encaja es curva libre; un contorno dentro de otro es un agujero. Sin aprendiz
 medirlo con dibujos reales de Pau. `scripts/probar_contornos.py`: 9 formas como saliente y corte en SolidWorks real, mismo
 volumen (curva libre ±0,04 %). El modo 2D es solo para caras de una pieza ya empezada: la base sale de la isométrica.
 Arreglado: la caché de planos base de SolidWorks (`_PLANOS`) podía devolver los de una pieza anterior.
-**Siguiente (pedido por Pau):** tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
-medida, posición o croquis, modificando esa misma operación en SolidWorks (idea de Pau, al estilo de los programas de
-diseño para tableta). Después: leer las aristas ocultas; acelerar SolidWorks (menos llamadas COM).
+**Botón Centrar (23/12):** encuadra la pieza (en 2D, la cara; sin nada, el 0,0,0) y conserva el giro; «Isométrica» es la que
+deshace el giro. Solo cambia la vista.
+**Prueba de Pau del modo 2D (sesion_20261223_183043.jsonl):** el giro con tres dedos llega desde la Samsung (seis gestos
+grabados) y las operaciones 2D confirmadas llegaron todas a SolidWorks. Por revisar con esa sesión: varios contornos
+pequeños se leyeron como «contorno de 2, 3 o 9 tramos» o curva libre y no sabemos qué quería dibujar; un saliente de curva
+libre dio 95.160 mm³ en SolidWorks y 95.050 en el núcleo (0,12 %); en 2D hubo dibujos que no se leyeron por no estar cerrados.
+**Siguiente (pedido por Pau, en este orden):** 1) apartados de Piezas y Ensamblaje: editar una pieza o un ensamblaje completo,
+y elegir piezas diseñadas para ponerlas en él (sin empezar; hay base en `conjunto.py` y `ensamblaje.py`, que usan Z arriba);
+2) tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su medida, posición o
+croquis, modificando esa misma operación en SolidWorks (sin empezar). Después: leer las aristas ocultas; acelerar SolidWorks.
+**Para trabajar sin molestar a Pau:** el servidor lee `tableta/web` del disco en cada recarga, así que se desarrolla en un
+clon aparte (otro puerto, `--sin-solidworks --sin-grabar`). Reiniciar el servidor borra la hoja: pedir permiso antes.
 **No hace todavía:** caras no planas, revolución, patrones,
 redondeos, dibujos reales, tornillería de Toolbox o BiblioteCadia, arandelas.
 **Decisiones (Pau, 18/12):** OpenCASCADE como núcleo en la sombra; repositorio nuevo; isométrica con

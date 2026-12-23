@@ -226,6 +226,24 @@ function volverAIso() {
   ponerModo("iso");
   irA(CAM_ISO, vistaCon(CAM_ISO, vista.z, c, px, py), () => mostrarPropuesta(estado.guardada || null));
 }
+function centrar() {                         // encuadra lo que hay, con el mismo giro; sin nada, el 0,0,0 como al empezar
+  let pts = estado.modo === "cara" && estado.croquis ? estado.caras.filter((c) => c.i === estado.croquis.i).flatMap((c) => c.v.map(proyectar))
+    : estado.caras.flatMap((c) => c.v.map(proyectar));
+  if (estado.modo === "cara" && estado.croquis) pts = pts.concat(estado.croquis.trazos.flatMap((t) => t.mm));
+  if (estado.modo === "iso") pts = pts.concat(estado.trazos.filter((t) => !estado.resueltos.has(t.id)).flatMap((t) => t.mm));
+  if (!pts.length) {
+    const k = HOJA_ANCHO_MM / W, o = proyectar([0, 0, 0]);
+    return irA(camara, { x: o[0] - W * k / 2, y: o[1] - 0.38 * H * k, z: 1 });
+  }
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  // libre: entre la barra de arriba y el pie, y a la izquierda del panel si está abierto
+  const panel = !$("#perfil").hidden || !$("#propuesta").hidden, ancho = panel ? W - Math.min(360, 0.45 * W) - 24 : W;
+  const alto = H - 64 - 40, base = HOJA_ANCHO_MM / W;
+  const z = Math.max(ZMIN, Math.min(ZMAX, base * Math.min(0.8 * ancho / Math.max(1, x1 - x0), 0.85 * alto / Math.max(1, y1 - y0))));
+  const k = base / z;
+  irA(camara, { x: (x0 + x1) / 2 - ancho / 2 * k, y: (y0 + y1) / 2 - (40 + alto / 2) * k, z });
+}
 function abrirCara(toque, trazo) {          // trazo: lo dibujado con la vista girada, que ya es parte del croquis
   if (!toque) return false;
   if (toque.i === null) { ponerEstado("Esa cara es curva: de momento solo se dibuja en caras planas"); return true; }
@@ -578,6 +596,7 @@ $("#si-perfil").onclick = () => {
 };
 $("#empujar").onclick = () => { if (!estado.anim) enviar({ t: "salir_cara" }); };
 $("#no-perfil").onclick = () => { if (estado.perfil) enviar({ t: "no_perfil" }); };
+$("#centrar").onclick = () => { if (!estado.anim && !estado.actual) centrar(); };
 $("#isometrica").onclick = () => { if (!estado.anim) volverAIso(); };
 $("#salir-cara").onclick = () => { if (!estado.anim) enviar({ t: "salir_cara" }); };
 $("#deshacer-trazo").onclick = () => {
