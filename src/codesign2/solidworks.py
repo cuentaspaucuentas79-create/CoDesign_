@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from .programa import Circ, Extrusion, Programa, Rect
+from .programa import Circ, Contorno, Extrusion, Programa, Rect, como_contorno
 
 PLANOS = {  # eje de la normal → (índice del plano base, normal del plano, ejes del croquis en 3D)
     2: (0, np.array([0, 0, 1.0]), np.array([1, 0, 0.0]), np.array([0, 1, 0.0])),
@@ -53,7 +53,8 @@ class PasoSW:
     nombre: str              # nombre legible de la operación en el árbol
     plano: int               # 0 Alzado, 1 Planta, 2 Vista lateral (por posición, no por nombre: idioma)
     desplazamiento: float    # mm a lo largo de la normal del plano base hasta la cara
-    croquis: dict            # {"tipo": "rect", "x1", "y1", "x2", "y2"} o {"tipo": "circ", "x", "y", "r"} (mm)
+    croquis: dict            # {"tipo": "rect", "x1", "y1", "x2", "y2"} o {"tipo": "circ", "x", "y", "r"}
+                             # o {"tipo": "contorno", "lazos": [[["L"|"A"|"S", [x, y], ...], ...], ...]} (mm)
     operacion: str           # "extrusion" | "corte"
     hacia_normal: bool       # True: hacia la normal del plano base; False: al revés
     profundidad: float       # mm
@@ -69,6 +70,15 @@ def _plano_de(op: Extrusion, planos=PLANOS) -> tuple[int, np.ndarray, np.ndarray
     return idx, nb, ex, ey, signo
 
 
+def _lazos(p, a_croquis) -> list:
+    """El contorno y sus agujeros como listas de tramos en coordenadas del croquis; un círculo, [["C", centro, r]]."""
+    if isinstance(p, Circ):
+        return [[["C", a_croquis((p.cu, p.cv)), float(p.r)]]]
+    c = como_contorno(p, p.huecos if isinstance(p, Contorno) else ())
+    propio = [[t, *(a_croquis(q) for q in pts)] for t, *pts in c.tramos]
+    return [propio, *(lazo for h in c.huecos for lazo in _lazos(h, a_croquis))]
+
+
 def plan(programa: Programa, y_arriba: bool = False) -> list[PasoSW]:
     """Pasos de SolidWorks. y_arriba=True gira la pieza para que se vea en SolidWorks como en la tableta."""
     pasos = []
@@ -81,6 +91,11 @@ def plan(programa: Programa, y_arriba: bool = False) -> list[PasoSW]:
             esquinas = op.cara.a_3d([(p.cu - p.a / 2, p.cv - p.b / 2), (p.cu + p.a / 2, p.cv + p.b / 2)])
             (x1, x2), (y1, y2) = esquinas @ ex, esquinas @ ey
             croquis = {"tipo": "rect", "x1": float(x1), "y1": float(y1), "x2": float(x2), "y2": float(y2)}
+        elif isinstance(p, Contorno):
+            def a_croquis(q, cara=op.cara, ex=ex, ey=ey):
+                c = cara.a_3d([q])[0]
+                return [round(float(c @ ex), 6), round(float(c @ ey), 6)]
+            croquis = {"tipo": "contorno", "lazos": _lazos(p, a_croquis)}
         else:
             c = op.cara.a_3d([(p.cu, p.cv)])[0]
             croquis = {"tipo": "circ", "x": float(c @ ex), "y": float(c @ ey), "r": float(p.r)}

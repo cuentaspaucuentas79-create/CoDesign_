@@ -78,6 +78,7 @@ def nueva_pieza(app):
     doc = _t(app.NewDocument(plantilla, 0, 0, 0), "IModelDoc2")
     if doc is None:
         raise RuntimeError("SolidWorks no creó la pieza (¿plantilla por defecto?)")
+    _PLANOS.pop(id(doc), None)      # Python reutiliza los id: podían ser los planos de una pieza anterior
     return doc
 
 
@@ -144,6 +145,30 @@ def _croquis(doc, paso: PasoSW):
     return _sin_enganches(lambda: _croquis_(doc, paso))
 
 
+def _lazos(sm, lazos):
+    """Dibuja contornos y agujeros. Devuelve None si SolidWorks no hizo alguno de los tramos."""
+    import pythoncom
+    from win32com.client import VARIANT
+    seg = None
+    for lazo in lazos:
+        for tipo, *q in lazo:
+            if tipo == "C":
+                (x, y), r = q
+                seg = sm.CreateCircleByRadius(x * MM, y * MM, 0, r * MM)
+            else:
+                p = [(x * MM, y * MM, 0.0) for x, y in q]
+                if tipo == "L":
+                    seg = sm.CreateLine(*p[0], *p[1])
+                elif tipo == "A":
+                    seg = sm.Create3PointArc(*p[0], *p[2], *p[1])           # principio, final, punto intermedio
+                else:
+                    datos = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [v for t in p for v in t])
+                    seg = sm.CreateSpline2(datos, False)
+            if seg is None:
+                return None
+    return seg
+
+
 def _croquis_(doc, paso: PasoSW):
     doc.ClearSelection2(True)
     _plano_base(doc, paso.plano).Select2(False, 0)
@@ -156,6 +181,8 @@ def _croquis_(doc, paso: PasoSW):
     elif c["tipo"] == "hex":   # hexágono por entrecaras s: el segundo punto es un VÉRTICE, a s/√3 del centro
         r = c["s"] / 3 ** 0.5    # (probado en SolidWorks 2020 SP5: con s/2 sale el hexágono inscrito en Ø s)
         seg = sm.CreatePolygon(c["x"] * MM, c["y"] * MM, 0, (c["x"] + r) * MM, c["y"] * MM, 0, 6, True)
+    elif c["tipo"] == "contorno":
+        seg = _lazos(sm, c["lazos"])
     else:
         seg = sm.CreateCircleByRadius(c["x"] * MM, c["y"] * MM, 0, c["r"] * MM)
     sm.AddToDB = False

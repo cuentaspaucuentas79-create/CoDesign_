@@ -16,7 +16,7 @@ import numpy as np
 
 from .busqueda import Candidata, caras_visibles, siguiente_operacion
 from .croquis import Croquis, buscar_cara, geometria
-from .programa import Cara, Circ, Extrusion, Programa, Rect
+from .programa import Cara, Circ, Contorno, Extrusion, Programa, Rect
 from .solidworks import a_solidworks
 from .trazos import preparar
 from .verificador import evaluar
@@ -48,11 +48,14 @@ def _medidas(cara: Cara, p) -> tuple[str, str]:
     """(forma, centro) de un perfil, con los ejes de SolidWorks."""
     c = a_solidworks(cara.a_3d([(p.cu, p.cv)])[0], True)
     centro = "centro " + " ".join(f"{e} {_num(v)}" + (";" if e != "Z" else "") for e, v in zip("XYZ", c))
-    if isinstance(p, Rect):
+    if isinstance(p, (Rect, Contorno)):
+        a, b = (p.a, p.b) if isinstance(p, Rect) else (p.caja[1] - p.caja[0], p.caja[3] - p.caja[2])
         # lados con el eje de SolidWorks al que van
         _, u, v, _ = cara.marco()
         eje = lambda w: "XYZ"[int(np.argmax(np.abs(a_solidworks(w, True))))]
-        forma = f"{_num(p.a)} mm en {eje(u)} × {_num(p.b)} mm en {eje(v)}"
+        forma = f"{_num(a)} mm en {eje(u)} × {_num(b)} mm en {eje(v)}"
+        if isinstance(p, Contorno):
+            forma = f"{p.nombre()}, {forma}"
     else:
         forma = f"Ø{_num(2 * p.r)} mm"
     return forma, centro
@@ -291,11 +294,14 @@ class Sesion:
         forma, centro = _medidas(cr.plana.cara, cr.perfil)
         circ = isinstance(cr.perfil, Circ)
         return {"t": "perfil", "id": f"c{self.version}_{cr.usados[0]}", "circulo": circ,
-                "texto": f"{'Círculo' if circ else 'Rectángulo'} {forma}, {centro}",
+                "texto": f"{forma}, {centro}" if isinstance(cr.perfil, Contorno) else f"{'Círculo' if circ else 'Rectángulo'} {forma}, {centro}",
                 "tope": round(cr.plana.profundidad, 3),
                 "normal": [float(x) for x in cr.plana.cara.normal],
                 "base": cr.plana.cara.a_3d(cr.perfil.contorno()).round(3).tolist(),
-                "contorno": cr.a_pantalla(cr.perfil.contorno()).round(3).tolist()}
+                "contorno": cr.a_pantalla(cr.perfil.contorno()).round(3).tolist(),
+                "huecos": [{"contorno": cr.a_pantalla(h.contorno()).round(3).tolist(),
+                            "base": cr.plana.cara.a_3d(h.contorno()).round(3).tolist()}
+                           for h in getattr(cr.perfil, "huecos", ())]}
 
     # ------------------------------------------------------------------ mensajes a la tableta
     def mensaje_pieza(self) -> dict:

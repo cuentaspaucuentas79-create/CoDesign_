@@ -1,4 +1,4 @@
-"""Modo 2D: dibujar de frente sobre una cara plana elegida y leer el perfil (rectángulo o círculo).
+"""Modo 2D: dibujar de frente sobre una cara plana elegida y leer el perfil (cualquier contorno cerrado, con agujeros).
 
 Aquí no hay ambigüedad de profundidad: la cara se conoce, así que cada trazo está en su plano. El dibujante
 pone aparte si es saliente o corte y cuántos mm. Los trazos llegan en mm de la pantalla de `camara_de(cara)`,
@@ -12,7 +12,8 @@ import numpy as np
 from build123d import GeomType, Part
 
 from .busqueda import CaraVisible, _ajuste_circulo, caras_visibles
-from .programa import Cara, Circ, Perfil, Rect
+from .contornos import leer_contorno
+from .programa import Cara, Circ, Contorno, Perfil, Rect, como_contorno
 from .verificador import distancias, remuestrear
 from .vista import Camara
 
@@ -63,9 +64,11 @@ def geometria(pieza: Part | None) -> dict:
 
 # ---------------------------------------------------------------- leer el perfil
 def _grupos(trazos: list[np.ndarray]) -> list[list[int]]:
-    """Trazos que se tocan (o casi) forman un mismo perfil. En orden de dibujo."""
+    """Trazos que se tocan (o casi) por las puntas forman un mismo perfil; uno ya cerrado va solo. En orden
+    de dibujo."""
     pts = [remuestrear(t, 0.5) for t in trazos]
     tam = [float(np.linalg.norm(np.ptp(p, axis=0))) for p in pts]
+    solo = [float(np.linalg.norm(p[0] - p[-1])) < 0.15 * t for p, t in zip(pts, tam)]
     padre = list(range(len(pts)))
 
     def raiz(i):
@@ -74,6 +77,8 @@ def _grupos(trazos: list[np.ndarray]) -> list[list[int]]:
         return i
     for i in range(len(pts)):
         for j in range(i):
+            if solo[i] or solo[j]:
+                continue
             puntas = min(distancias(pts[i][[0, -1]], pts[j]).min(), distancias(pts[j][[0, -1]], pts[i]).min())
             if puntas < max(1.5, 0.12 * max(tam[i], tam[j])):
                 padre[raiz(i)] = raiz(j)
@@ -135,6 +140,8 @@ def ajustar(perfil: Perfil, cara: Cara, limites) -> Perfil:
     ou, ov = float(o @ u), float(o @ v)
 
     def red(x, o_): return round((x + o_) / REDONDEO_MM) * REDONDEO_MM - o_
+    if isinstance(perfil, Contorno):                 # ya llega ordenado y a medida de `leer_contorno`
+        return perfil
     if isinstance(perfil, Circ):
         return Circ(red(perfil.cu, ou), red(perfil.cv, ov), max(REDONDEO_MM, round(2 * perfil.r / REDONDEO_MM) * REDONDEO_MM) / 2)
 
@@ -147,6 +154,15 @@ def ajustar(perfil: Perfil, cara: Cara, limites) -> Perfil:
     if u1 - u0 < REDONDEO_MM or v1 - v0 < REDONDEO_MM:      # más pequeño que el imán: tal como se dibujó
         return perfil
     return Rect((u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0)
+
+
+def _dentro(q, pol: np.ndarray) -> bool:
+    x, y = q
+    a, b = pol, np.roll(pol, -1, 0)
+    cruza = (a[:, 1] > y) != (b[:, 1] > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        xs = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
+    return bool((cruza & (x < xs)).sum() % 2)
 
 
 @dataclass
@@ -171,17 +187,35 @@ class Croquis:
     def a_pantalla(self, uv) -> np.ndarray:
         return self.camara.proyectar(self.plana.cara.a_3d(uv))
 
+    def _leer_grupo(self, uv: list[np.ndarray]) -> Perfil | None:
+        o, u, v, _ = self.plana.cara.marco()
+        p = leer_contorno(uv, self.plana.limites, (float(o @ u), float(o @ v)), REDONDEO_MM, IMAN_MM)
+        p = p if p is not None else leer_perfil(uv, self.plana.limites)
+        if p is None:
+            return None
+        p = ajustar(p, self.plana.cara, self.plana.limites)
+        try:                                         # solo vale si encierra un área de verdad (sin cruzarse)
+            return p if como_contorno(p).cara().is_valid else None
+        except Exception:  # noqa: BLE001 — el núcleo no pudo hacer la cara
+            return None
+
     def leer(self) -> bool:
-        """Lee el primer perfil claro de los dibujados. True si hay uno."""
+        """Lee el primer perfil claro de los dibujados, con los que lleve dentro como agujeros. True si hay uno."""
         self.perfil, self.usados = None, []
         uv = [self.a_uv(t) for _, t in self.trazos]
-        for g in _grupos(uv):
-            p = leer_perfil([uv[i] for i in g], self.plana.limites)
-            if p is not None:
-                self.perfil = ajustar(p, self.plana.cara, self.plana.limites)
-                self.usados = [self.trazos[i][0] for i in g]
-                return True
-        return False
+        leidos = [(g, p) for g in _grupos(uv) if (p := self._leer_grupo([uv[i] for i in g])) is not None]
+        if not leidos:
+            return False
+        bordes = [p.contorno() for _, p in leidos]
+        def dentro_de(a, b): return a != b and all(_dentro(q, bordes[b]) for q in bordes[a][::4])
+        fuera = next(k for k in range(len(leidos)) if not any(dentro_de(k, m) for m in range(len(leidos))))
+        # agujeros: los que están dentro y no dentro de otro agujero
+        en = [k for k in range(len(leidos)) if dentro_de(k, fuera)]
+        en = [k for k in en if not any(dentro_de(k, m) for m in en)]
+        g, p = leidos[fuera]
+        self.perfil = como_contorno(p, tuple(leidos[k][1] for k in en)) if en else p
+        self.usados = [self.trazos[i][0] for i in [*g, *(i for k in en for i in leidos[k][0])]]
+        return True
 
     def gastar(self) -> None:
         """Quita los trazos del perfil leído (aceptado o rechazado)."""

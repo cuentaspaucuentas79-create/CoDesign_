@@ -330,6 +330,7 @@ function pintarEmpuje() {
   ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 3;
   const punta = base.map((p) => proyectar(mover(p, d)));
   polilinea(base.map(proyectar));
+  for (const h of estado.perfil.huecos) { polilinea(h.base.map(proyectar)); if (d) polilinea(h.base.map((p) => proyectar(mover(p, d)))); }
   if (d) {
     ctx.globalAlpha = 0.18; ctx.beginPath(); punta.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](...aPx(p))); ctx.fill();
     ctx.globalAlpha = 1; polilinea(punta); ctx.lineWidth = 1.5;
@@ -376,7 +377,7 @@ function pintar() {
   if (cara && estado.croquis) {
     ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 1.8;
     for (const t of estado.croquis.trazos) polilinea(t.mm);
-    if (estado.perfil) { ctx.strokeStyle = "#e07b00"; ctx.lineWidth = 3; polilinea(estado.perfil.contorno); }
+    if (estado.perfil) { ctx.strokeStyle = "#e07b00"; ctx.lineWidth = 3; polilinea(estado.perfil.contorno); for (const h of estado.perfil.huecos) polilinea(h.contorno); }
   }
   if (iso && estado.fantasma) {
     ctx.strokeStyle = "#e07b00"; ctx.lineWidth = 2.6; ctx.setLineDash([9, 6]);

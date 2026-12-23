@@ -120,3 +120,44 @@ def test_servidor_cara_dibujo_salir_empujar():
         return srv.sesion.programa.operaciones
     ops = asyncio.run(prueba())
     assert len(ops) == 2 and ops[1].modo == "resta" and ops[1].distancia == 5
+
+
+def formas():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals"))
+    from eval_contornos import FORMAS, firma
+    return FORMAS, firma
+
+
+@pytest.mark.parametrize("nombre", ["rectángulo", "círculo", "triángulo", "equilátero", "L", "hexágono", "rect. girado",
+                                    "ranura", "redondeado", "media luna", "curva libre"])
+def test_cada_forma_dibujada_a_mano_se_lee(nombre):
+    from codesign2.contornos import leer_contorno
+    FORMAS, firma = formas()
+    f = FORMAS[nombre]
+    bien = sum(firma(leer_contorno(a_mano(f.contorno(), np.random.default_rng(k), 0.008, k % 2 == 0)) or f) == firma(f)
+               for k in range(6))
+    assert bien >= 5
+
+
+def test_contorno_con_agujero_y_plan_de_solidworks():
+    from codesign2.programa import a_dict, desde_dict
+    from codesign2.solidworks import plan
+    s = sesion()
+    dibujar(s, 0, Rect(0, 0, 40, 30))
+    for t in a_mano(Circ(5, 0, 6).contorno(), np.random.default_rng(3)):
+        s.trazo_croquis("agujero", s.croquis.a_pantalla(t))
+    assert s.salir_de_cara() and len(s.croquis.perfil.huecos) == 1
+    v = s.programa.compilar().volume
+    s.confirmar_perfil("suma", 10)
+    assert s.programa.compilar().volume - v == pytest.approx((1200 - np.pi * 36) * 10, rel=0.08)
+    assert desde_dict(a_dict(s.programa)) .compilar().volume == pytest.approx(s.programa.compilar().volume)
+    lazos = plan(s.programa, y_arriba=True)[1].croquis["lazos"]
+    assert [len(x) for x in lazos] == [4, 1] and lazos[1][0][0] == "C"
+
+
+def test_una_raya_o_un_dibujo_abierto_no_es_un_contorno():
+    from codesign2.contornos import leer_contorno
+    assert leer_contorno([np.array([(0, 0), (40, 1.0)])]) is None
+    assert leer_contorno([np.array([(0, 0), (40, 0), (40, 30.0)])]) is None

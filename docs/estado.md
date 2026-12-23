@@ -75,12 +75,18 @@ lleva un sistema de coordenadas «CoDesign 0,0,0». Un lado de la base a menos d
 **Gestos (los fija Pau, 23/12):** un dedo en una cara = dibujar en ella; dos dedos = mover y acercar; tres dedos = girar,
 como la rueda pulsada en SolidWorks. En el PC, rueda o botón derecho giran y un clic elige cara.
 **Modo 2D (`croquis.py`):** la cara elegida (también las ocultas, girando antes) se pone de frente, orientada como en
-SolidWorks; se lee un rectángulo o un círculo (redondeo 0,5 mm, imán de 1,5 mm al borde de la cara). Al salir, el dibujo se
+SolidWorks; se lee cualquier contorno cerrado (redondeo 0,5 mm, imán de 1,5 mm al borde de la cara). Al salir, el dibujo se
 queda sobre la cara y se arrastra: hacia fuera saliente, hacia dentro corte, y pasante si llega al otro lado. Los
 trazos isométricos cuyas aristas quita una operación 2D quedan «resueltos» y no se vuelven a leer.
 `scripts/probar_caras_2d.py [--solidworks]`: las seis caras, 12/12 operaciones en su sitio.
-**Siguiente (pedido por Pau, en este orden):** 1) cualquier contorno cerrado en el modo 2D (rectas, arcos, curva libre,
-agujeros dentro); 2) tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
+**Cualquier forma (`contornos.py`, perfil `Contorno` en `programa.py`):** los trazos se encadenan, se parten en rectas y
+arcos por programación dinámica y se ordenan (escuadra, polígono regular, ranura, esquinas redondeadas tangentes); lo que
+no encaja es curva libre; un contorno dentro de otro es un agujero. Sin aprendizaje, ~10 ms.
+`evals/eval_contornos.py`: 492/528 dibujos sintéticos a mano (491/528 con semillas nuevas), 11 formas, tres temblores; falta
+medirlo con dibujos reales de Pau. `scripts/probar_contornos.py`: 9 formas como saliente y corte en SolidWorks real, mismo
+volumen (curva libre ±0,04 %). El modo 2D es solo para caras de una pieza ya empezada: la base sale de la isométrica.
+Arreglado: la caché de planos base de SolidWorks (`_PLANOS`) podía devolver los de una pieza anterior.
+**Siguiente (pedido por Pau):** tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
 medida, posición o croquis, modificando esa misma operación en SolidWorks (idea de Pau, al estilo de los programas de
 diseño para tableta). Después: leer las aristas ocultas; acelerar SolidWorks (menos llamadas COM).
 **No hace todavía:** caras no planas, revolución, patrones,
