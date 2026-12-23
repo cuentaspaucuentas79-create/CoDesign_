@@ -88,7 +88,8 @@ volumen (curva libre ±0,04 %). El modo 2D es solo para caras de una pieza ya em
 Arreglado: la caché de planos base de SolidWorks (`_PLANOS`) podía devolver los de una pieza anterior.
 **Botón Centrar (23/12):** encuadra la pieza (en 2D, la cara; sin nada, el 0,0,0) y conserva el giro; «Isométrica» es la que
 deshace el giro. Solo cambia la vista.
-**Prueba de Pau del modo 2D (sesion_20261223_183043.jsonl):** el giro con tres dedos llega desde la Samsung (seis gestos
+**Verificado por Pau en la Samsung (23/12):** el giro con tres dedos y las formas del modo 2D van bien.
+**Detalle de esa prueba (sesion_20261223_183043.jsonl):** el giro con tres dedos llega desde la Samsung (seis gestos
 grabados) y las operaciones 2D confirmadas llegaron todas a SolidWorks. Por revisar con esa sesión: varios contornos
 pequeños se leyeron como «contorno de 2, 3 o 9 tramos» o curva libre y no sabemos qué quería dibujar; un saliente de curva
 libre dio 95.160 mm³ en SolidWorks y 95.050 en el núcleo (0,12 %); en 2D hubo dibujos que no se leyeron por no estar cerrados.
