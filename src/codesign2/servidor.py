@@ -10,7 +10,8 @@ construye en SolidWorks en ese momento (una operación del árbol por cada ✓).
 Protocolo (JSON, mm, eje Y hacia arriba, el mismo de la app antigua):
   tableta → PC: hello, stroke {id, points: [[x, y, presión, t_ms, ...]]}, si, no,
                 deshacer_trazo, deshacer_operacion, nueva; modo 2D: cara {i, version}, salir_cara, gesto {dedos} (solo se graba),
-                stroke {croquis: true}, si_perfil {modo, distancia | null = pasante}, no_perfil
+                stroke {croquis: true}, si_perfil {modo, distancia | null = pasante}, no_perfil,
+                literal {literal} (true: el trazo tal cual, solo cerrado; false: la forma corregida)
   PC → tableta: estado {texto}, pieza {lineas, operaciones, caras, aristas}, propuesta {id, texto, fantasma,
                 dudosa}, croquis {abierto, dir, arriba, caja}, perfil {id, texto, contorno, tope},
                 sw {ok, texto}
@@ -190,6 +191,14 @@ class Servidor:
                 await self.enviar({"t": "estado", "texto": "Esa cara ya no está: toca otra vez"})
             await self.enviar({"t": "propuesta", "id": None})
             await self.enviar(s.mensaje_croquis())
+            await self.enviar(s.mensaje_perfil())
+        elif t == "literal":
+            fuera = bool(s.croquis and s.croquis.fuera)
+            s.poner_literal(m.get("literal"))
+            if not (fuera and s.croquis.fuera):        # empujando, la profundidad puesta se conserva
+                await self.enviar(s.mensaje_croquis())
+            if s.croquis and s.croquis.trazos and s.croquis.perfil is None:
+                await self.enviar({"t": "estado", "texto": "Todavía no veo un contorno cerrado"})
             await self.enviar(s.mensaje_perfil())
         elif t == "salir_cara":
             if not s.salir_de_cara():

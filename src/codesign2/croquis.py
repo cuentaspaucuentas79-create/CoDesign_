@@ -13,6 +13,7 @@ from build123d import GeomType, Part
 
 from .busqueda import CaraVisible, _ajuste_circulo, caras_visibles
 from .contornos import leer_contorno
+from .literal import leer_literal
 from .programa import Cara, Circ, Contorno, Perfil, Rect, como_contorno
 from .verificador import distancias, remuestrear
 from .vista import Camara
@@ -173,6 +174,7 @@ class Croquis:
     perfil: Perfil | None = None                                            # el leído, pendiente de ✓
     usados: list[str] = field(default_factory=list)                         # ids de los trazos del perfil
     fuera: bool = False             # se ha salido de la cara con el perfil puesto: se empuja en la vista 3D
+    literal: bool = False           # True: el trazo tal cual, solo cerrado (`literal.py`); False: la forma corregida
     avisado: bool = False           # ya se avisó de que el dibujo no se entiende: la próxima salida lo descarta
 
     @property
@@ -189,11 +191,14 @@ class Croquis:
 
     def _leer_grupo(self, uv: list[np.ndarray]) -> Perfil | None:
         o, u, v, _ = self.plana.cara.marco()
-        p = leer_contorno(uv, self.plana.limites, (float(o @ u), float(o @ v)), REDONDEO_MM, IMAN_MM)
-        p = p if p is not None else leer_perfil(uv, self.plana.limites)
+        if self.literal:
+            p = leer_literal(uv, self.plana.limites)
+        else:
+            p = leer_contorno(uv, self.plana.limites, (float(o @ u), float(o @ v)), REDONDEO_MM, IMAN_MM)
+            p = p if p is not None else leer_perfil(uv, self.plana.limites)
+            p = p and ajustar(p, self.plana.cara, self.plana.limites)
         if p is None:
             return None
-        p = ajustar(p, self.plana.cara, self.plana.limites)
         try:                                         # solo vale si encierra un área de verdad (sin cruzarse)
             return p if como_contorno(p).cara().is_valid else None
         except Exception:  # noqa: BLE001 — el núcleo no pudo hacer la cara

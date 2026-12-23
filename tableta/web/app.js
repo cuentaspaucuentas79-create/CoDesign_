@@ -268,6 +268,8 @@ function salirDeCara(normal) {               // a la vista de antes; para empuja
   irA(a.camara, a.vista, () => { if (a.modo === "iso" && !estado.empuje) mostrarPropuesta(estado.guardada || null); });
 }
 function recibirCroquis(m) {
+  $("#modo-dibujo").hidden = !m.abierto;
+  $("#formal").classList.toggle("puesto", !m.literal); $("#literal").classList.toggle("puesto", !!m.literal);
   if (!m.abierto) {
     estado.croquis = null; estado.porCaer = null; estado.empuje = null; mostrarPerfil(null);
     if (estado.modo === "cara") salirDeCara(null); else pintar();
@@ -596,6 +598,11 @@ $("#si-perfil").onclick = () => {
 };
 $("#empujar").onclick = () => { if (!estado.anim) enviar({ t: "salir_cara" }); };
 $("#no-perfil").onclick = () => { if (estado.perfil) enviar({ t: "no_perfil" }); };
+for (const [q, literal] of [["#formal", false], ["#literal", true]]) $(q).onclick = () => {
+  if (estado.anim || estado.actual) return;
+  $("#formal").classList.toggle("puesto", !literal); $("#literal").classList.toggle("puesto", literal);
+  enviar({ t: "literal", literal });
+};
 $("#centrar").onclick = () => { if (!estado.anim && !estado.actual) centrar(); };
 $("#isometrica").onclick = () => { if (!estado.anim) volverAIso(); };
 $("#salir-cara").onclick = () => { if (!estado.anim) enviar({ t: "salir_cara" }); };

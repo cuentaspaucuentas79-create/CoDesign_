@@ -119,6 +119,7 @@ class Sesion:
     candidatas: list[Candidata] = field(default_factory=list)            # la primera es la propuesta
     croquis: Croquis | None = None                                       # la cara en la que se dibuja en 2D
     resueltos: dict[str, int] = field(default_factory=dict)              # trazos que ya no se leen (ver abajo)
+    literal: bool = False                                                # modo 2D: el trazo tal cual o corregido
     version: int = 0                                                     # sube cuando cambia la pieza
     generacion: int = 0                                                  # sube con cada cambio
     _ids: count = field(default_factory=lambda: count(1))
@@ -205,7 +206,7 @@ class Sesion:
         if version != self.version or not 0 <= i < len(planas):
             return False
         previo = self.croquis                        # volver a la misma cara conserva lo dibujado
-        self.croquis = Croquis(planas[i], previo.trazos if previo and buscar_cara(planas, previo.plana.cara) == i else [])
+        self.croquis = Croquis(planas[i], previo.trazos if previo and buscar_cara(planas, previo.plana.cara) == i else [], literal=self.literal)
         self._cambio()
         return True
 
@@ -218,6 +219,15 @@ class Sesion:
         if self.croquis and len(p) >= 2:
             self.croquis.trazos.append((id_, p))
             self.croquis.perfil, self.croquis.avisado = None, False
+
+    def poner_literal(self, literal: bool) -> None:
+        """Formal (la forma corregida) o literal (el trazo tal cual). Lo ya dibujado se vuelve a leer."""
+        self.literal, cr = bool(literal), self.croquis
+        if cr is None or cr.literal == self.literal:
+            return
+        cr.literal, cr.avisado = self.literal, False
+        if cr.trazos and not cr.leer():
+            cr.fuera = False                         # en este modo no se entiende: se vuelve a la cara
 
     def salir_de_cara(self) -> bool:
         """Al salir de la cara, lo dibujado se queda sobre ella para empujarlo. False si no se entiende todavía
@@ -277,12 +287,12 @@ class Sesion:
     def mensaje_croquis(self) -> dict:
         cr = self.croquis
         if cr is None:
-            return {"t": "croquis", "abierto": False}
+            return {"t": "croquis", "abierto": False, "literal": self.literal}
         u0, u1, v0, v1 = cr.plana.limites
         esq = cr.a_pantalla([(u0, v0), (u1, v1)])
         cam = cr.camara
         planas = caras_visibles(self.programa.compilar(), None)
-        return {"t": "croquis", "abierto": True, "fuera": cr.fuera, "i": buscar_cara(planas, cr.plana.cara),
+        return {"t": "croquis", "abierto": True, "literal": self.literal, "fuera": cr.fuera, "i": buscar_cara(planas, cr.plana.cara),
                 "dir": cam.direccion, "arriba": cam.arriba, "nombre": nombre_cara(cr.plana.cara.normal),
                 "caja": [*esq.min(0).round(3).tolist(), *esq.max(0).round(3).tolist()],
                 "trazos": [[i, p.round(3).tolist()] for i, p in cr.trazos]}
@@ -293,8 +303,8 @@ class Sesion:
             return {"t": "perfil", "id": None}
         forma, centro = _medidas(cr.plana.cara, cr.perfil)
         circ = isinstance(cr.perfil, Circ)
-        return {"t": "perfil", "id": f"c{self.version}_{cr.usados[0]}", "circulo": circ,
-                "texto": f"{forma}, {centro}" if isinstance(cr.perfil, Contorno) else f"{'Círculo' if circ else 'Rectángulo'} {forma}, {centro}",
+        return {"t": "perfil", "id": f"c{self.version}_{cr.usados[0]}{'l' * cr.literal}", "circulo": circ,
+                "texto": f"Tal cual: {forma}, {centro}" if cr.literal else f"{forma}, {centro}" if isinstance(cr.perfil, Contorno) else f"{'Círculo' if circ else 'Rectángulo'} {forma}, {centro}",
                 "tope": round(cr.plana.profundidad, 3),
                 "normal": [float(x) for x in cr.plana.cara.normal],
                 "base": cr.plana.cara.a_3d(cr.perfil.contorno()).round(3).tolist(),

@@ -55,7 +55,7 @@ def _recortar_solape(p: np.ndarray, tam: float) -> np.ndarray:
     return p[mejor[1]: len(p) - k + mejor[0] + 1]
 
 
-def cerrar(trazos: list[np.ndarray], limites=None) -> np.ndarray | None:
+def cerrar(trazos: list[np.ndarray], limites=None, cierre: float = CIERRE) -> np.ndarray | None:
     """Los trazos encadenados por sus puntas en una línea cerrada; None si queda abierta. Las puntas pueden
     apoyarse en un borde de la cara: entonces ese borde cierra el contorno."""
     resto = [np.asarray(t, float) for t in trazos if len(t) >= 2]
@@ -84,7 +84,7 @@ def cerrar(trazos: list[np.ndarray], limites=None) -> np.ndarray | None:
     hueco = float(np.linalg.norm(cadena[0] - cadena[-1]))
     if hueco > CIERRE * tam:
         if limites is None:
-            return None
+            return cadena if hueco <= cierre * tam else None
         u0, u1, v0, v1 = limites
         a, b, tol = cadena[0], cadena[-1], max(1.5, 0.12 * tam)
         for eje, x in ((0, u0), (0, u1), (1, v0), (1, v1)):
@@ -92,7 +92,7 @@ def cerrar(trazos: list[np.ndarray], limites=None) -> np.ndarray | None:
                 pa, pb = a.copy(), b.copy()
                 pa[eje] = pb[eje] = x
                 return np.vstack([cadena, pb, pa])
-        return None
+        return cadena if hueco <= cierre * tam else None
     return cadena
 
 

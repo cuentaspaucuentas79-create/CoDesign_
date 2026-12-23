@@ -20,6 +20,10 @@ html, body {
 button { font: inherit; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--borde);
   background: #fff; color: var(--tinta); touch-action: manipulation; }
 button:active { background: #eee; }
+.grupo { display: inline-flex; }
+.grupo button { border-radius: 0; margin-left: -1px; }
+.grupo button:first-child { border-radius: 10px 0 0 10px; } .grupo button:last-child { border-radius: 0 10px 10px 0; }
+.grupo button.puesto { background: var(--pieza); color: #fff; border-color: var(--pieza); }
 [hidden] { display: none !important; }
 #propuesta, #perfil { position: fixed; right: 12px; top: 64px; width: min(360px, 45vw); padding: 12px;
   background: #fff; border: 2px solid var(--fantasma); border-radius: 14px; box-shadow: 0 4px 18px #0002; }
