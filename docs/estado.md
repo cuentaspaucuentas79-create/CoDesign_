@@ -130,6 +130,10 @@ Es poca muestra (una persona, un día) y los ajustes se han hecho mirando estos 
   0,099 → 0,086 s, la más lenta 0,35 → 0,36 s; contorno 2D, la más lenta de 17 a unos 35 ms.
 - `eval_reales.py` (acepta en cuanto puede, a medio dibujar): 0/4 → 1/4. Con el dibujo entero, las cuatro cajas salen bien (antes 3).
 - Sigue sin leerse: prismas de base poligonal, conos, tubos curvos, y saliente frente a cajera cuando solo se dibuja el círculo.
+**Relevo (24/12):** todo lo del 23 está subido a la rama `claude/project-thread-p2by7p`; `main` de GitHub sigue sin ello. El programa de la
+tableta en marcha (puerto 8765, arrancado el 23/12 a las 19:18) es anterior a la lectura nueva: hay que reiniciarlo con el mismo token, y
+Pau todavía no ha contestado si se puede. La versión nueva abre bien una copia de sus datos (Pieza 1, 2 operaciones). La IP del PC cambia
+con la Wi-Fi: mirarla antes de darle la dirección. Falta que Pau pruebe piezas, ensamblaje, formal o literal y la lectura nueva.
 **Recuperar una hoja:** `scripts/importar_sesion.py sesiones/<sesión>.jsonl --datos datos` rehace la última hoja grabada.
 **Siguiente (pedido por Pau):** tocar una operación ya hecha, en la pieza o en un árbol en la tableta, y cambiar con el lápiz su
 medida, posición o croquis, modificando esa misma operación en SolidWorks (sin empezar). Después: acelerar SolidWorks.
